@@ -629,17 +629,23 @@ export default function Dashboard({ session }) {
         } else if (op.kind === "assign") {
           const id = resolveRef(op.ref);
           if (!id) throw new Error("depende de una apertura que no se ha importado");
-          const calc = assignmentStockTrade(op.trade);
-          if (!calc) throw new Error("no se pudo calcular la asignación");
-          const stockRow = {
-            user_id: userId, account_id: accountId, type: "stock", ticker: op.trade.ticker, date: op.closeDate, qty: calc.shares,
-            price: Math.round(calc.price * 100) / 100, action: calc.action, legs: null, status: null,
-            commission: 0, expiration: null, currency: op.trade.currency || "USD",
-            notes: `Asignación/ejercicio de opción ${legLabel(op.trade.legs[0])} venc. ${op.trade.expiration || ""}`,
-          };
-          const { error: e1 } = await supabase.from("trades").insert(stockRow);
-          if (e1) throw e1;
-          const { error: e2 } = await supabase.from("trades").update({ status: "assigned", close_date: op.closeDate }).eq("id", id);
+          const stockList = op.stocks && op.stocks.length
+            ? op.stocks
+            : (() => { const c = assignmentStockTrade(op.trade); return c ? [{ date: op.closeDate, action: c.action, price: c.price, shares: c.shares, label: legLabel(op.trade.legs[0]), expiration: op.trade.expiration }] : []; })();
+          if (!stockList.length) throw new Error("no se pudo calcular la asignación");
+          for (const sk of stockList) {
+            const stockRow = {
+              user_id: userId, account_id: accountId, type: "stock", ticker: op.trade.ticker, date: sk.date, qty: sk.shares,
+              price: Math.round(sk.price * 100) / 100, action: sk.action, legs: null, status: null,
+              commission: 0, expiration: null, currency: op.trade.currency || "USD",
+              notes: `Asignación/ejercicio de opción ${sk.label} venc. ${sk.expiration || ""}`,
+            };
+            const { error: e1 } = await supabase.from("trades").insert(stockRow);
+            if (e1) throw e1;
+          }
+          const upd = { status: "assigned", close_date: op.closeDate };
+          if (op.trade.legs.length > 1) { upd.legs = op.trade.legs; upd.close_commission = op.closeCommission || 0; }
+          const { error: e2 } = await supabase.from("trades").update(upd).eq("id", id);
           if (e2) throw e2;
         } else if (op.kind === "roll") {
           const oldId = resolveRef(op.ref);

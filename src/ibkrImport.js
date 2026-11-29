@@ -290,7 +290,11 @@ export function planOptionImport(rawFills, existingTrades) {
     t.legs.forEach((l, i) => {
       if (done < count && tradeLegKey(t, l) === fillKey(f) && l.action === needAction && !t._pend[i]) {
         const isExpiry = f.codes.includes("Ep");
-        t._pend[i] = { price: isExpiry ? 0 : Math.round(f.price * 10000) / 10000 };
+        t._pend[i] = { price: isExpiry || f.codes.includes("A") || f.codes.includes("Ex") ? 0 : Math.round(f.price * 10000) / 10000 };
+        if (f.codes.includes("A") || f.codes.includes("Ex")) {
+          t._pendMeta.assigned = t._pendMeta.assigned || [];
+          t._pendMeta.assigned.push({ date: f.date, leg: { ...l } });
+        }
         done++;
       }
     });
@@ -312,10 +316,25 @@ export function planOptionImport(rawFills, existingTrades) {
         t.closeDate = meta.lastDate;
         addOp({ kind: "assign", status: "new", date: meta.lastDate, ticker: t.ticker, title: label, ref: ref(t), trade: { ...t, legs: t.legs.map((l) => ({ ...l })) }, closeDate: meta.lastDate,
           reason: "Se creará también la compra/venta de acciones al precio del strike." });
-      } else {
-        t.status = "closed"; // queda fuera de la lista de abiertos
+      } else if (["XSP", "SPX", "SPXW", "NDX", "NDXP", "RUT", "RUTW", "VIX"].includes(t.ticker)) {
+        t.status = "closed";
         t.closeDate = meta.lastDate;
-        doubt({ date: meta.lastDate, ticker: t.ticker }, `${label}`, "Una pata de este spread se asignó o se ejerció (genera acciones). La bitácora solo sabe asignar opciones de una pata; dime cómo lo apuntas (p.ej. asignada, con las acciones y el resultado del spread).", { kind: "close" });
+        doubt({ date: meta.lastDate, ticker: t.ticker }, `${label}`, "Spread sobre un índice liquidado en efectivo con una pata asignada/ejercida (no genera acciones). Dime cómo lo apuntas: ¿con qué precio de cierre pongo la pata liquidada?", { kind: "close" });
+      } else {
+        // spread con una pata asignada/ejercida: como en la bitácora (p.ej. PDD), la pata asignada queda a 0,
+        // se crea la compra/venta de acciones al strike el día de la asignación y la otra pata se cierra a su precio.
+        t.legs.forEach((l, i) => { l.closePrice = t._pend[i].price; });
+        const cc = Math.round(meta.commission * 10000) / 10000;
+        t.status = "assigned";
+        t.closeDate = meta.lastDate;
+        t.closeCommission = cc;
+        const stocks = (meta.assigned || []).map((a) => {
+          const sellOpt = a.leg.action === "sell";
+          const action = a.leg.optionType === "put" ? (sellOpt ? "buy" : "sell") : (sellOpt ? "sell" : "buy");
+          return { date: a.date, action, price: a.leg.strike, shares: t.qty * 100, label: `${a.leg.action === "sell" ? "Venta" : "Compra"} ${a.leg.optionType === "put" ? "Put" : "Call"} ${a.leg.strike}`, expiration: a.leg.expiration || t.expiration };
+        });
+        addOp({ kind: "assign", status: "new", date: meta.lastDate, ticker: t.ticker, title: label, ref: ref(t), trade: { ...t, legs: t.legs.map((l) => ({ ...l })) }, closeDate: meta.lastDate, closeCommission: cc, stocks,
+          reason: "Spread con pata asignada: se crearán las acciones al strike y la otra pata se cierra a su precio." });
       }
     } else {
       t.legs.forEach((l, i) => { l.closePrice = t._pend[i].price; });
