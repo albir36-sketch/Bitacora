@@ -6,6 +6,7 @@ import {
 import { Plus, X, Trash2, CheckCircle2, RotateCcw, LogOut, LayoutDashboard, Briefcase, Wallet, ListOrdered, Menu, Percent, TrendingUp, Search, Settings, Upload, AlertTriangle, RefreshCw, FlaskConical, Layers, PieChart, Shield, Timer, CalendarRange, Rocket, Target, ChevronDown, ChevronRight } from "lucide-react";
 import Analysis from "./Analysis";
 import Experiment from "./Experiment";
+import { parseIbkrStatement, planOptionImport } from "./ibkrImport";
 import OptionsExperiment from "./OptionsExperiment";
 import EtfExperiment from "./EtfExperiment";
 import CoveredCallExperiment from "./CoveredCallExperiment";
@@ -331,100 +332,6 @@ function computeCurrencySummary(allTrades, allCashTx, allDividends, prices, mark
   return { currency: curCode, accountValue: netDeposits + totalPnL };
 }
 
-// ============================================================================
-// IMPORTADOR DE INFORME DE ACTIVIDAD DE INTERACTIVE BROKERS (CSV)
-// ============================================================================
-// El "Informe de actividad" de IBKR es un único CSV con muchas secciones seguidas,
-// cada línea empieza por el nombre de la sección ("Operaciones", "Dividendos",
-// "Depósitos y retiradas"...), luego "Header" (define las columnas de esa sección
-// hasta el próximo Header) o "Data" (una fila de datos). Una misma sección puede
-// tener varios bloques de columnas distintos (p.ej. Acciones vs Forex), por eso se
-// recuerda el Header más reciente de CADA sección por separado.
-// Deliberadamente NO se importan aquí las opciones (spreads, rolls y asignaciones
-// son demasiado fáciles de enlazar mal): esas se siguen introduciendo a mano con
-// los botones de siempre. Solo se extraen movimientos de efectivo, dividendos y
-// compras/ventas de ACCIONES — y dentro de estas, se excluyen las que vienen de una
-// asignación de opción (Código contiene "A"), porque esas hay que darlas de alta
-// con el botón "Asignar" de la opción correspondiente para que quede bien enlazada.
-function parseCsvLine(line) {
-  const out = [];
-  let cur = "";
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (inQuotes) {
-      if (ch === '"') {
-        if (line[i + 1] === '"') { cur += '"'; i++; } else { inQuotes = false; }
-      } else cur += ch;
-    } else if (ch === '"') {
-      inQuotes = true;
-    } else if (ch === ",") {
-      out.push(cur);
-      cur = "";
-    } else cur += ch;
-  }
-  out.push(cur);
-  return out;
-}
-function ibkrNum(s) {
-  if (s == null || s === "" || s === "--") return null;
-  const n = Number(String(s).replace(/,/g, ""));
-  return Number.isFinite(n) ? n : null;
-}
-function parseIbkrStatement(text) {
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  const headersBySection = {};
-  const cash = [];
-  const dividends = [];
-  const stocks = [];
-  let skippedOptionRows = 0;
-  let skippedAssignmentRows = 0;
-  for (const line of lines) {
-    const cols = parseCsvLine(line);
-    if (cols.length < 2) continue;
-    const section = cols[0].trim();
-    const kind = cols[1].trim();
-    if (kind === "Header") {
-      headersBySection[section] = cols.slice(2);
-      continue;
-    }
-    if (kind !== "Data") continue;
-    const headers = headersBySection[section];
-    if (!headers) continue;
-    const row = {};
-    headers.forEach((h, i) => { row[h.trim()] = cols[2 + i]; });
-
-    if (section === "Depósitos y retiradas") {
-      const amount = ibkrNum(row["Cantidad"]);
-      const date = (row["Fecha de liquidación"] || "").trim();
-      if (amount == null || !date) continue; // fila "Total"
-      cash.push({ date, amount: Math.abs(amount), type: amount >= 0 ? "deposit" : "withdrawal", currency: row["Divisa"] || "USD", raw: row["Descripción"] || "" });
-    } else if (section === "Dividendos") {
-      const amount = ibkrNum(row["Cantidad"]);
-      const date = (row["Fecha"] || "").trim();
-      const desc = row["Descripción"] || "";
-      const m = desc.match(/^([A-Z0-9.]+)\(/);
-      if (amount == null || !date || !m) continue; // fila "Total" u otra sin ticker reconocible
-      dividends.push({ date, ticker: m[1], amount, currency: row["Divisa"] || "USD", raw: desc });
-    } else if (section === "Operaciones") {
-      const category = row["Categoría de activo"] || "";
-      const discriminator = row["DataDiscriminator"] || "";
-      if (discriminator !== "Order") continue; // filas de subtotal/total
-      if (category !== "Acciones") { skippedOptionRows++; continue; }
-      const codigo = row["Código"] || "";
-      if (codigo.includes("A")) { skippedAssignmentRows++; continue; } // generada por asignación de opción
-      const qty = ibkrNum(row["Cantidad"]);
-      const price = ibkrNum(row["Precio trans."]);
-      const dateRaw = row["Fecha/Hora"] || "";
-      const date = dateRaw.split(",")[0].trim();
-      const commission = Math.abs(ibkrNum(row["Tarifa/com."]) ?? ibkrNum(row["Com. entrante EUR"]) ?? 0);
-      if (qty == null || price == null || !date || !row["Símbolo"]) continue;
-      stocks.push({ date, ticker: row["Símbolo"], qty: Math.abs(qty), price: Math.abs(price), action: qty >= 0 ? "buy" : "sell", commission, currency: row["Divisa"] || "USD" });
-    }
-  }
-  return { cash, dividends, stocks, skippedOptionRows, skippedAssignmentRows };
-}
-
 export default function Dashboard({ session }) {
   const [accounts, setAccounts] = useState([]);
   const [accountId, setAccountId] = useState(() => localStorage.getItem("bitacora_account_id") || null);
@@ -690,6 +597,72 @@ export default function Dashboard({ session }) {
       fromRow(insertedNew),
     ]);
     setClosingTrade(null);
+  }
+
+  // Importación de opciones desde IBKR: aplica en orden (aperturas, cierres, rolls, asignaciones) las
+  // operaciones elegidas; las que dependen de otra (p.ej. un cierre de una apertura recién creada) usan
+  // el id real que devolvió la base de datos. Al terminar recarga todo.
+  async function importOptionOps(ops, onProgress) {
+    setError("");
+    const idMap = {};
+    const failed = [];
+    const resolveRef = (r) => (r && r.id ? r.id : r ? idMap[r.temp] : null);
+    let n = 0;
+    for (const op of ops) {
+      n++;
+      onProgress?.(n);
+      try {
+        if (op.kind === "open") {
+          const t = op.trade;
+          const row = {
+            user_id: userId, account_id: accountId, type: "option", ticker: t.ticker, date: t.date, qty: t.qty, price: null, action: null,
+            legs: t.legs, status: "open", notes: "Importado de IBKR", commission: t.commission || 0, expiration: t.expiration, currency: t.currency || "USD",
+          };
+          const { data: ins, error: err } = await supabase.from("trades").insert(row).select().single();
+          if (err) throw err;
+          idMap[op.tempId] = ins.id;
+        } else if (op.kind === "close") {
+          const id = resolveRef(op.ref);
+          if (!id) throw new Error("depende de una apertura que no se ha importado");
+          const { error: err } = await supabase.from("trades").update({ status: "closed", close_date: op.closeDate, legs: op.legs, close_commission: op.closeCommission || 0 }).eq("id", id);
+          if (err) throw err;
+        } else if (op.kind === "assign") {
+          const id = resolveRef(op.ref);
+          if (!id) throw new Error("depende de una apertura que no se ha importado");
+          const calc = assignmentStockTrade(op.trade);
+          if (!calc) throw new Error("no se pudo calcular la asignación");
+          const stockRow = {
+            user_id: userId, account_id: accountId, type: "stock", ticker: op.trade.ticker, date: op.closeDate, qty: calc.shares,
+            price: Math.round(calc.price * 100) / 100, action: calc.action, legs: null, status: null,
+            commission: 0, expiration: null, currency: op.trade.currency || "USD",
+            notes: `Asignación/ejercicio de opción ${legLabel(op.trade.legs[0])} venc. ${op.trade.expiration || ""}`,
+          };
+          const { error: e1 } = await supabase.from("trades").insert(stockRow);
+          if (e1) throw e1;
+          const { error: e2 } = await supabase.from("trades").update({ status: "assigned", close_date: op.closeDate }).eq("id", id);
+          if (e2) throw e2;
+        } else if (op.kind === "roll") {
+          const oldId = resolveRef(op.ref);
+          if (!oldId) throw new Error("depende de una apertura que no se ha importado");
+          const closedLegs = [{ ...op.oldLegsBefore[0], closePrice: op.closePrice }];
+          const { error: e1 } = await supabase.from("trades").update({ status: "rolled", close_date: op.date, legs: closedLegs, close_commission: op.closeCommission || 0 }).eq("id", oldId);
+          if (e1) throw e1;
+          const nt = op.newTrade;
+          const newRow = {
+            user_id: userId, account_id: accountId, type: "option", ticker: nt.ticker, date: nt.date, qty: nt.qty, legs: nt.legs, status: "open",
+            expiration: nt.expiration, commission: nt.commission || 0, notes: `Roll desde venc. ${op.oldLegsBefore[0].expiration || ""}`.trim(),
+            rolled_from_id: oldId, currency: nt.currency || "USD",
+          };
+          const { data: ins, error: e2 } = await supabase.from("trades").insert(newRow).select().single();
+          if (e2) throw e2;
+          idMap[op.tempId] = ins.id;
+        }
+      } catch (e) {
+        failed.push({ op, message: e.message || String(e) });
+      }
+    }
+    await loadAll();
+    return failed;
   }
 
   async function reopenTrade(id) {
@@ -2088,6 +2061,7 @@ export default function Dashboard({ session }) {
           onImportCash={addCashTx}
           onImportDividend={addDividend}
           onImportStock={addTrade}
+          onImportOptions={importOptionOps}
         />
       )}
       {closingTrade && (
@@ -2582,8 +2556,12 @@ function isDupStock(s, existing) {
   );
 }
 
-function ImportModal({ onCancel, existingTrades, existingDividends, existingCashTx, onImportCash, onImportDividend, onImportStock }) {
-  const [parsed, setParsed] = useState(null); // { cash, dividends, stocks, skippedOptionRows, skippedAssignmentRows }
+function ImportModal({ onCancel, existingTrades, existingDividends, existingCashTx, onImportCash, onImportDividend, onImportStock, onImportOptions }) {
+  const [parsed, setParsed] = useState(null); // { cash, dividends, stocks, options, skippedAssignmentRows }
+  const [plan, setPlan] = useState(null); // { ops, summary } de las opciones
+  const [checkedOps, setCheckedOps] = useState({});
+  const [failures, setFailures] = useState([]);
+  const [copied, setCopied] = useState(false);
   const [checkedCash, setCheckedCash] = useState({});
   const [checkedDiv, setCheckedDiv] = useState({});
   const [checkedStock, setCheckedStock] = useState({});
@@ -2601,12 +2579,17 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
     reader.onload = () => {
       try {
         const result = parseIbkrStatement(String(reader.result));
-        if (result.cash.length === 0 && result.dividends.length === 0 && result.stocks.length === 0) {
+        if (result.cash.length === 0 && result.dividends.length === 0 && result.stocks.length === 0 && result.options.length === 0) {
           setParseError("No se ha reconocido ningún movimiento en este archivo. ¿Es el CSV del informe de actividad (Activity Statement) de IBKR?");
           setParsed(null);
           return;
         }
         setParsed(result);
+        const optPlan = planOptionImport(result.options, existingTrades);
+        setPlan(optPlan);
+        const initOps = {};
+        optPlan.ops.forEach((o) => { initOps[o.opId] = o.status === "new"; });
+        setCheckedOps(initOps);
         const initCash = {}, initDiv = {}, initStock = {};
         result.cash.forEach((c, i) => { initCash[i] = !isDupCash(c, existingCashTx); });
         result.dividends.forEach((d, i) => { initDiv[i] = !isDupDividend(d, existingDividends); });
@@ -2625,10 +2608,11 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
   async function doImport() {
     setImporting(true);
     let n = 0;
+    const selectedOps = plan ? plan.ops.filter((o) => o.status === "new" && checkedOps[o.opId]) : [];
     const totalToImport =
       Object.values(checkedCash).filter(Boolean).length +
       Object.values(checkedDiv).filter(Boolean).length +
-      Object.values(checkedStock).filter(Boolean).length;
+      Object.values(checkedStock).filter(Boolean).length + selectedOps.length;
     for (let i = 0; i < parsed.cash.length; i++) {
       if (!checkedCash[i]) continue;
       const c = parsed.cash[i];
@@ -2647,14 +2631,27 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
       n++; setProgress(`Importando ${n}/${totalToImport}…`);
       await onImportStock({ type: "stock", ticker: s.ticker, date: s.date, qty: s.qty, price: s.price, action: s.action, commission: s.commission, currency: s.currency, notes: "Importado de IBKR" });
     }
+    let failed = [];
+    if (selectedOps.length > 0) {
+      const base = n;
+      failed = await onImportOptions(selectedOps, (k) => setProgress(`Importando ${base + k}/${totalToImport}…`));
+    }
     setImporting(false);
+    if (failed.length > 0) { setFailures(failed); return; }
     onCancel();
+  }
+
+  const doubts = plan ? plan.ops.filter((o) => o.status === "doubt") : [];
+  function copyDoubts() {
+    const text = doubts.map((o, i) => `${i + 1}. [${o.date}] ${o.title}\n   → ${o.reason}`).join("\n\n");
+    navigator.clipboard?.writeText(`Dudas del import de IBKR (${fileName}):\n\n${text}`).then(() => { setCopied(true); setTimeout(() => setCopied(false), 2500); });
   }
 
   const totalSelected =
     Object.values(checkedCash).filter(Boolean).length +
     Object.values(checkedDiv).filter(Boolean).length +
-    Object.values(checkedStock).filter(Boolean).length;
+    Object.values(checkedStock).filter(Boolean).length +
+    (plan ? plan.ops.filter((o) => o.status === "new" && checkedOps[o.opId]).length : 0);
 
   return (
     <div className="modal-overlay">
@@ -2665,9 +2662,9 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
           <>
             <p style={{ color: "var(--muted)", fontSize: 13, marginTop: 0 }}>
               Sube el CSV del <strong>informe de actividad</strong> de Interactive Brokers (Reports / Statements → Activity → CSV).
-              Se detectan depósitos/retiradas, dividendos y compras/ventas de acciones que todavía no tengas guardados.
-              Las opciones (aperturas, cierres, rolls y asignaciones) no se importan aquí — se siguen dando de alta a mano
-              con los botones de siempre, para no enlazarlas mal.
+              Se detectan depósitos/retiradas, dividendos, compras/ventas de acciones y operaciones con opciones
+              (aperturas, cierres, vencimientos, rolls, asignaciones y spreads) que todavía no tengas guardadas.
+              Lo que no se pueda decidir con seguridad aparece como «duda» para que lo revises.
             </p>
             <label className="btn btn-gold" style={{ width: "100%", justifyContent: "center", cursor: "pointer" }}>
               <Upload size={16} /> Elegir archivo CSV
@@ -2686,9 +2683,8 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
             <p style={{ color: "var(--muted)", fontSize: 12, marginTop: 0 }}>
               {fileName} — se ha desmarcado lo que parece que ya tenías guardado (mismo ticker/fecha/importe).
               Revisa antes de importar; puedes marcar o desmarcar cualquier fila.
-              {(parsed.skippedOptionRows > 0 || parsed.skippedAssignmentRows > 0) && (
-                <> Se han ignorado {parsed.skippedOptionRows + parsed.skippedAssignmentRows} filas de opciones (
-                {parsed.skippedAssignmentRows > 0 ? `${parsed.skippedAssignmentRows} de ellas asignaciones, dalas de alta con el botón "Asignar" de la opción` : "para dar de alta a mano"}).</>
+              {parsed.skippedAssignmentRows > 0 && (
+                <> Las {parsed.skippedAssignmentRows} compras/ventas de acciones que vienen de una asignación o ejercicio no se listan aparte: se crean al importar la asignación de su opción.</>
               )}
             </p>
 
@@ -2717,6 +2713,47 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
               renderRow={(s) => `${s.date} · ${s.action === "buy" ? "Compra" : "Venta"} ${s.ticker} · ${s.qty} @ ${s.price} ${s.currency}`}
             />
 
+            {plan && plan.ops.length > 0 && (
+              <div style={{ marginTop: 14 }}>
+                <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  Opciones ({plan.summary.new} nuevas · {plan.summary.dup} ya existen · {plan.summary.doubt} dudas)
+                  {doubts.length > 0 && (
+                    <button className="btn btn-ghost" style={{ padding: "3px 10px", fontSize: 12 }} onClick={copyDoubts}>{copied ? "Copiado ✓" : "Copiar dudas"}</button>
+                  )}
+                </div>
+                {doubts.length > 0 && (
+                  <div style={{ border: "1px solid var(--loss)", borderRadius: 8, marginBottom: 8, maxHeight: 220, overflowY: "auto" }}>
+                    {doubts.map((o, i) => (
+                      <div key={o.opId} style={{ padding: "6px 10px", fontSize: 12.5, borderBottom: i < doubts.length - 1 ? "1px solid var(--border)" : "none" }}>
+                        <div className="mono"><AlertTriangle size={12} color="var(--loss)" style={{ marginRight: 6 }} />{o.date} · {o.title}</div>
+                        <div style={{ color: "var(--muted)", fontSize: 12, marginTop: 2 }}>{o.reason}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div style={{ maxHeight: 280, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
+                  {plan.ops.filter((o) => o.status !== "doubt").map((o, i, arr) => (
+                    <label key={o.opId} style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", fontSize: 12.5, borderBottom: i < arr.length - 1 ? "1px solid var(--border)" : "none", color: o.status === "dup" ? "var(--muted)" : "inherit", cursor: o.status === "dup" ? "default" : "pointer" }}>
+                      <input type="checkbox" disabled={o.status === "dup"} checked={!!checkedOps[o.opId]} onChange={(e) => setCheckedOps((prev) => ({ ...prev, [o.opId]: e.target.checked }))} />
+                      <span style={{ flex: 1 }} className="mono">
+                        {o.date} · {o.title}
+                        {o.kind === "roll" && <span className="badge" style={{ marginLeft: 6, fontSize: 10, background: "#241A3A", color: "#C7A6F5" }}>roll enlazado</span>}
+                        {o.kind === "assign" && <span className="badge" style={{ marginLeft: 6, fontSize: 10, background: "#1A2A3A", color: "#7EC8E3" }}>+ acciones</span>}
+                      </span>
+                      {o.status === "dup" && <span className="badge badge-closed" style={{ fontSize: 10 }}>ya existe</span>}
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {failures.length > 0 && (
+              <div style={{ marginTop: 12, color: "var(--loss)", fontSize: 12.5 }}>
+                <strong>{failures.length} operación(es) no se pudieron importar:</strong>
+                {failures.slice(0, 10).map((f, i) => <div key={i} className="mono" style={{ marginTop: 4 }}>{f.op.date} · {f.op.title} → {f.message}</div>)}
+              </div>
+            )}
+
             <button
               className="btn btn-gold"
               style={{ width: "100%", marginTop: 18, justifyContent: "center" }}
@@ -2725,7 +2762,7 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
             >
               {importing ? progress : `Importar ${totalSelected} movimiento${totalSelected === 1 ? "" : "s"} seleccionado${totalSelected === 1 ? "" : "s"}`}
             </button>
-            <button className="btn btn-ghost" style={{ width: "100%", marginTop: 8, justifyContent: "center" }} onClick={() => setParsed(null)} disabled={importing}>
+            <button className="btn btn-ghost" style={{ width: "100%", marginTop: 8, justifyContent: "center" }} onClick={() => { setParsed(null); setPlan(null); setFailures([]); }} disabled={importing}>
               Elegir otro archivo
             </button>
           </>
