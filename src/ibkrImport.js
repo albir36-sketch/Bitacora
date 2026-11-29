@@ -209,7 +209,8 @@ export function planOptionImport(rawFills, existingTrades) {
       const ratio = need / t.qty;
       if (!Number.isInteger(ratio) || ratio < 1) continue;
       const inWindow = t.legs.length === 1 ? dayDiff(t.closeDate, f.date) <= 1 : f.date >= addDays(t.date, -1) && f.date <= addDays(t.closeDate, 1);
-      if (!inWindow) continue;
+      const expiredSame = isExpiry && t.legs.length === 1 && (t.legs[0].expiration || t.expiration) === f.expiration;
+      if (!inWindow && !expiredSame) continue;
       const ls = t.legs.filter((x) => tradeLegKey(t, x) === fillKey(f));
       if (!ls.length) continue;
       if (isAssign && t.status === "assigned") return t;
