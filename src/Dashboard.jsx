@@ -293,11 +293,21 @@ function computeCurrencySummary(allTrades, allCashTx, allDividends, prices, mark
   let stockRealized = 0;
   for (const t of sorted) {
     const tk = t.ticker;
-    if (!byTicker[tk]) byTicker[tk] = { lots: [] };
+    if (!byTicker[tk]) byTicker[tk] = { lots: [], shorts: [] };
     const p = byTicker[tk];
     if (t.action === "buy") {
       const commissionPerShare = t.qty > 0 ? (t.commission || 0) / t.qty : 0;
-      p.lots.push({ qtyRemaining: t.qty, price: t.price, commissionPerShare });
+      let qtyLeft = t.qty;
+      // Primero se recompran las acciones vendidas en corto (FIFO)
+      while (qtyLeft > 0.0001 && p.shorts.length > 0) {
+        const sh = p.shorts[0];
+        const take = Math.min(sh.qty, qtyLeft);
+        stockRealized += (sh.price - t.price - sh.commissionPerShare - commissionPerShare) * take;
+        sh.qty -= take;
+        qtyLeft -= take;
+        if (sh.qty <= 0.0001) p.shorts.shift();
+      }
+      if (qtyLeft > 0.0001) p.lots.push({ qtyRemaining: qtyLeft, price: t.price, commissionPerShare });
     } else {
       let qtyToSell = t.qty;
       let pnl = -(t.commission || 0);
@@ -308,6 +318,13 @@ function computeCurrencySummary(allTrades, allCashTx, allDividends, prices, mark
         lot.qtyRemaining -= take;
         qtyToSell -= take;
         if (lot.qtyRemaining <= 0.0001) p.lots.shift();
+      }
+      if (qtyToSell > 0.0001) {
+        // Venta sin acciones suficientes (p. ej. asignación de call sin tenerlas): queda en corto.
+        // Su comisión se descuenta al recomprar.
+        const cps = t.qty > 0 ? (t.commission || 0) / t.qty : 0;
+        p.shorts.push({ qty: qtyToSell, price: t.price, commissionPerShare: cps });
+        pnl += cps * qtyToSell;
       }
       stockRealized += pnl;
     }
@@ -809,12 +826,25 @@ export default function Dashboard({ session }) {
     const sorted = [...stockTrades].sort((a, b) => new Date(a.date) - new Date(b.date));
     for (const t of sorted) {
       const tk = t.ticker;
-      if (!byTicker[tk]) byTicker[tk] = { ticker: tk, lots: [], currency: t.currency || "USD" };
+      if (!byTicker[tk]) byTicker[tk] = { ticker: tk, lots: [], shorts: [], currency: t.currency || "USD" };
       const p = byTicker[tk];
       if (t.action === "buy") {
         const commissionPerShare = t.qty > 0 ? (t.commission || 0) / t.qty : 0;
-        p.lots.push({ id: t.id, qtyRemaining: t.qty, price: t.price, commissionPerShare });
-        remainingById[t.id] = t.qty;
+        let qtyLeft = t.qty;
+        let coverPnl = 0, covered = false;
+        // Primero se recompran las acciones vendidas en corto (FIFO)
+        while (qtyLeft > 0.0001 && p.shorts.length > 0) {
+          const sh = p.shorts[0];
+          const take = Math.min(sh.qty, qtyLeft);
+          coverPnl += (sh.price - t.price - sh.commissionPerShare - commissionPerShare) * take;
+          covered = true;
+          sh.qty -= take;
+          qtyLeft -= take;
+          if (sh.qty <= 0.0001) p.shorts.shift();
+        }
+        if (covered) pnlById[t.id] = coverPnl;
+        if (qtyLeft > 0.0001) p.lots.push({ id: t.id, qtyRemaining: qtyLeft, price: t.price, commissionPerShare });
+        remainingById[t.id] = qtyLeft;
       } else {
         let qtyToSell = t.qty;
         let pnl = -(t.commission || 0); // comisión de la venta, aparte de las comisiones de compra ya prorrateadas
@@ -827,7 +857,14 @@ export default function Dashboard({ session }) {
           qtyToSell -= take;
           if (lot.qtyRemaining <= 0.0001) p.lots.shift();
         }
-        pnlById[t.id] = pnl;
+        if (qtyToSell > 0.0001) {
+          // Venta sin acciones suficientes (p. ej. asignación de call sin tenerlas): queda en corto.
+          // Su comisión se descuenta al recomprar.
+          const cps = t.qty > 0 ? (t.commission || 0) / t.qty : 0;
+          p.shorts.push({ qty: qtyToSell, price: t.price, commissionPerShare: cps });
+          pnl += cps * qtyToSell;
+        }
+        if (qtyToSell < t.qty - 0.0001) pnlById[t.id] = pnl; // si solo abre un corto, aún no hay resultado
       }
     }
     const positionsArr = Object.values(byTicker).map((p) => {
@@ -844,7 +881,7 @@ export default function Dashboard({ session }) {
   // (no basta con mirar si esa fila concreta fue una "compra": pudo venderse después).
   const openSharesByTicker = useMemo(() => Object.fromEntries(positions.map((p) => [p.ticker, p.shares])), [positions]);
   const totalMarketValue = openPositions.reduce((s, p) => s + fx((prices[p.ticker] ?? p.avgCost) * p.shares, p.currency), 0);
-  const stockRealized = stockTrades.filter((t) => t.action === "sell").reduce((s, t) => s + fx(sellPnlById[t.id] ?? 0, t.currency), 0);
+  const stockRealized = stockTrades.reduce((s, t) => s + fx(sellPnlById[t.id] ?? 0, t.currency), 0);
   const stockUnrealized = openPositions.reduce((s, p) => s + fx(((prices[p.ticker] ?? p.avgCost) - p.avgCost) * p.shares, p.currency), 0);
 
   const closedOptions = optionTrades.filter((t) => t.status === "closed");
@@ -861,7 +898,8 @@ export default function Dashboard({ session }) {
   const unrealizedTotal = stockUnrealized + optionUnrealized;
   const totalPnL = realizedTotal + unrealizedTotal;
 
-  const closedSells = stockTrades.filter((t) => t.action === "sell");
+  // Ventas, más las compras que recompraron acciones vendidas en corto (llevan su resultado)
+  const closedSells = stockTrades.filter((t) => sellPnlById[t.id] !== undefined);
   const closedForWinRate = [...closedSells, ...realizedOptions];
   const wins = closedForWinRate.filter((t) => t.type === "option" ? optionPnL(t, tradesById) > 0 : (sellPnlById[t.id] ?? 0) > 0).length;
   const winRate = closedForWinRate.length ? (wins / closedForWinRate.length) * 100 : null;
@@ -2101,7 +2139,7 @@ function TickerHistory({ row, trades, dividends, countedById, sellPnlById, lotRe
         key: t.id, date: t.date, kind: t.action === "buy" ? "Compra" : "Venta", color: t.action === "buy" ? "var(--text)" : "var(--gold)",
         detail: `${t.qty} acciones @ ${fmtCur(t.price, t.currency)}${comm > 0 ? ` · comisión ${fmtCur(comm, t.currency)}` : ""}${t.notes ? ` · ${t.notes}` : ""}${partial ? ` · quedan ${remaining} de este lote` : ""}${t.action === "buy" && remaining != null && remaining <= 0.0001 ? " · lote vendido por completo" : ""}`,
         cash: t.action === "buy" ? -(gross + comm) : gross - comm,
-        result: t.action === "sell" ? (sellPnlById[t.id] ?? null) : null,
+        result: sellPnlById[t.id] ?? null,
         counted: null, old: epochStart && t.date < epochStart,
       });
     } else {
@@ -2206,7 +2244,7 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
             const expired = isOption && isOpen && t.expiration && t.expiration < todayStr;
             const pnl = isOption
               ? ((t.status === "closed" || t.status === "assigned") ? optionPnL(t, tradesById) : t.status === "rolled" ? 0 : unrealizedOptionPnL(t, markPrices))
-              : (t.action === "sell" ? (sellPnlById[t.id] ?? 0) : null);
+              : (t.action === "sell" ? (sellPnlById[t.id] ?? 0) : (sellPnlById[t.id] ?? null));
             const totalCommission = (t.commission || 0) + (t.closeCommission || 0);
             return (
               <tr key={t.id}>
