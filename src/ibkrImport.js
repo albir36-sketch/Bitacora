@@ -61,6 +61,8 @@ export function parseIbkrStatement(text) {
   const options = [];
   let skippedAssignmentRows = 0;
   let seq = 0;
+  let periodEnd = null, navFinal = null, baseCurrency = "EUR";
+  const MESES = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
   for (const line of lines) {
     const cols = parseCsvLine(line);
     if (cols.length < 2) continue;
@@ -76,7 +78,16 @@ export function parseIbkrStatement(text) {
     const row = {};
     headers.forEach((h, i) => { row[h.trim()] = cols[2 + i]; });
 
-    if (section === "Depósitos y retiradas") {
+    if (section === "Statement" && (row["Nombre del campo"] || "").trim() === "Period") {
+      // "Enero 1, 2020 - Diciembre 31, 2020" -> fecha final del extracto
+      const m = String(row["Valor del campo"] || "").split("-").pop().trim().match(/^([A-Za-zÁÉÍÓÚáéíóú]+)\s+(\d{1,2}),\s*(\d{4})$/);
+      const mes = m ? MESES[m[1].toLowerCase()] : null;
+      if (mes) periodEnd = `${m[3]}-${String(mes).padStart(2, "0")}-${String(m[2]).padStart(2, "0")}`;
+    } else if (section === "Información sobre la cuenta" && (row["Nombre del campo"] || "").trim() === "Divisa base") {
+      baseCurrency = (row["Valor del campo"] || "EUR").trim();
+    } else if (section === "Cambio en NAV" && (row["Nombre del campo"] || "").trim() === "Valor final") {
+      navFinal = ibkrNum(row["Valor del campo"]);
+    } else if (section === "Depósitos y retiradas") {
       const amount = ibkrNum(row["Cantidad"]);
       const date = (row["Fecha de liquidación"] || "").trim();
       if (amount == null || !date) continue; // fila "Total"
@@ -112,7 +123,8 @@ export function parseIbkrStatement(text) {
       }
     }
   }
-  return { cash, dividends, stocks, options, skippedAssignmentRows };
+  const nav = periodEnd && navFinal != null ? { date: periodEnd, value: navFinal, currency: baseCurrency } : null;
+  return { cash, dividends, stocks, options, skippedAssignmentRows, nav };
 }
 
 // ----------------------------------------------------------------------------

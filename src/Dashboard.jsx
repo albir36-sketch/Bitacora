@@ -785,6 +785,16 @@ export default function Dashboard({ session }) {
     setShowAddSnapshot(false);
   }
 
+  // Desde el import de IBKR: guarda el valor liquidativo final del extracto como punto de anclaje,
+  // salvo que ya haya un valor guardado esa misma fecha.
+  async function importSnapshot(data) {
+    if (snapshots.some((x) => x.date === data.date)) return;
+    const row = { user_id: userId, account_id: accountId, date: data.date, value: data.value, currency: data.currency || "EUR", notes: data.notes || null };
+    const { data: inserted, error: err } = await supabase.from("account_snapshots").insert(row).select().single();
+    if (err) { setError(err.message); return; }
+    setSnapshots((prev) => [...prev, { id: inserted.id, date: inserted.date, value: Number(inserted.value), currency: inserted.currency || "EUR", notes: inserted.notes }]);
+  }
+
   async function deleteSnapshot(id) {
     setSnapshots((prev) => prev.filter((s) => s.id !== id));
     const { error: err } = await supabase.from("account_snapshots").delete().eq("id", id);
@@ -2106,6 +2116,7 @@ export default function Dashboard({ session }) {
           onImportDividend={addDividend}
           onImportStock={addTrade}
           onImportOptions={importOptionOps}
+          onImportSnapshot={importSnapshot}
         />
       )}
       {closingTrade && (
@@ -2600,7 +2611,7 @@ function isDupStock(s, existing) {
   );
 }
 
-function ImportModal({ onCancel, existingTrades, existingDividends, existingCashTx, onImportCash, onImportDividend, onImportStock, onImportOptions }) {
+function ImportModal({ onCancel, existingTrades, existingDividends, existingCashTx, onImportCash, onImportDividend, onImportStock, onImportOptions, onImportSnapshot }) {
   const [parsed, setParsed] = useState(null); // { cash, dividends, stocks, options, skippedAssignmentRows }
   const [plan, setPlan] = useState(null); // { ops, summary } de las opciones
   const [checkedOps, setCheckedOps] = useState({});
@@ -2675,6 +2686,8 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
       n++; setProgress(`Importando ${n}/${totalToImport}…`);
       await onImportStock({ type: "stock", ticker: s.ticker, date: s.date, qty: s.qty, price: s.price, action: s.action, commission: s.commission, currency: s.currency, notes: "Importado de IBKR" });
     }
+    // Valor liquidativo final del extracto: sirve de punto de anclaje real para la rentabilidad (TWR/TAE)
+    if (parsed.nav && onImportSnapshot) await onImportSnapshot({ date: parsed.nav.date, value: parsed.nav.value, currency: parsed.nav.currency, notes: "Valor liquidativo IBKR (importado)" });
     let failed = [];
     if (selectedOps.length > 0) {
       const base = n;
