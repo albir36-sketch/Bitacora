@@ -60,6 +60,51 @@ const SUBTABS = [
   ["reglas", "Reglas"],
 ];
 
+
+// Tomas de la mañana (desde el 4-dic-2026): MVS y flujo del 0DTE a las 10:36 y 11:36 de NY (slots '10' y '11').
+// Cada operación de la mañana se cruza con la última toma anterior a su entrada; si entró antes de la primera toma,
+// se usa la de las 10 y se marca como posterior (el MVS con OI apenas cambia, el flujo sí).
+const nyTime = (ts) => {
+  try {
+    return new Intl.DateTimeFormat("es-ES", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ts));
+  } catch { return null; }
+};
+function morningJoin(trades, mvs) {
+  const tomas = {};
+  for (const r of mvs) {
+    if (r.slot !== "10" && r.slot !== "11") continue;
+    (tomas[r.date] ||= []).push({ ...r, hhmm: nyTime(r.ts) || (r.slot === "10" ? "10:36" : "11:36") });
+  }
+  const rows = [];
+  for (const t of trades) {
+    if (!BOOKS.some(([b]) => b === t.book)) continue;
+    const list = (tomas[t.trade_date] || []).sort((a, b) => (a.hhmm < b.hhmm ? -1 : 1));
+    if (!list.length) continue;
+    const before = list.filter((x) => x.hhmm <= t.entry_time);
+    const toma = before.length ? before[before.length - 1] : list[0];
+    const fl = toma.flow || {};
+    const f = toma.slot === "11" && fl.ultima_hora ? fl.ultima_hora : fl.dia || {};
+    const mvsK = toma.mvs_oi == null ? null : Number(toma.mvs_oi);
+    const spx = t.spx_entry == null ? null : Number(t.spx_entry);
+    rows.push({
+      t, toma, posterior: !before.length,
+      mvs: mvsK, dist: mvsK != null && spx != null ? mvsK - spx : null,
+      pctArriba: f.pct_arriba == null ? null : Number(f.pct_arriba),
+      pctCalls: f.pct_calls == null ? null : Number(f.pct_calls),
+      centro: f.centro_pts == null ? null : Number(f.centro_pts),
+      flujoTramo: toma.slot === "11" && fl.ultima_hora ? "última hora" : "día",
+    });
+  }
+  const avg = (a) => (a.length ? a.reduce((s2, r) => s2 + Number(r.t.pnl), 0) / a.length : null);
+  const summary = BOOKS.map(([b, label]) => {
+    const rs = rows.filter((r) => r.t.book === b && r.t.pnl != null);
+    const up = rs.filter((r) => r.dist != null && r.dist > 0), dn = rs.filter((r) => r.dist != null && r.dist <= 0);
+    const fu = rs.filter((r) => r.pctArriba != null && r.pctArriba > 50), fd = rs.filter((r) => r.pctArriba != null && r.pctArriba <= 50);
+    return { b, label, up: [up.length, avg(up)], dn: [dn.length, avg(dn)], fu: [fu.length, avg(fu)], fd: [fd.length, avg(fd)] };
+  });
+  return { rows: rows.sort((a, b) => (a.t.trade_date < b.t.trade_date ? 1 : -1)), summary };
+}
+
 const RULES = [
   ["Libro «señal»", "Velas de 5 min del SPX. Señal alcista: dos cierres seguidos por encima de la media de 30, el segundo más alto que el primero y el anterior por debajo. Solo cuenta si la vela cierra entre las 10:00 y las 12:00 de Nueva York. La primera señal del día abre un put credit spread. Sin calls."],
   ["Libro «control»", "El mismo put spread cada día con la vela que cierra a las 10:30, sin señal. Sirve para saber si la señal aporta o si lo que gana es vender prima."],
@@ -71,6 +116,7 @@ const RULES = [
   ["Tamaño", "1 spread por operación sobre 10.000 $. Pérdida máxima unos 940 $."],
   ["Libros MVS (final de sesión)", "Añadidos el 6-nov-2026 (idea de Rafa con Sigma Trade). A las 13:01, 14:01 y 15:01 de NY se calcula con IBKR el MVS del 0DTE (strike con más gamma neta de los dealers, a ±100 puntos del precio), con interés abierto y con el volumen del día. SPX por debajo del MVS → bear call spread con la vendida en MVS + 5; por encima → bull put spread con la vendida en MVS − 5. Ancho 10, crédito = medio − 0,10, comisiones 3 $, se deja vencer. Seis libros: 2 bases × 3 horas."],
   ["Árbol de final de sesión", "Añadido el 10-nov-2026 (idea de Rafa: no hacer siempre lo mismo). A las 14:00 de NY (y, si no hay entrada, a las 15:00) se mira el régimen de gamma del 0DTE y la posición del precio. Gamma positiva y precio cerca del MVS (menos de medio movimiento esperado hasta el cierre) → iron butterfly de 10 en el MVS. Gamma positiva con Put Wall y Call Wall separados (≥ 20 puntos) y el precio entre ellos → iron condor de 10 con las vendidas 10 puntos por fuera de los muros. Gamma positiva y precio lejos del MVS → spread de 10 hacia el MVS (put spread bajo el precio si está por debajo del MVS, call spread sobre el precio si está por encima). Gamma negativa → también spread de 10 hacia el MVS (imán), por decisión de Rafa del 10-nov-2026 (antes era a favor del movimiento del día, que perdió el 6-nov y se sigue valorando en la sombra). Si el precio está justo en el MVS, no se opera. Una operación al día, se deja vencer. Las demás estructuras (alas de 5 y de 10) se valoran en la sombra para comparar."],
+  ["MVS y flujo en la entrada (en observación)", "Desde el 4-dic-2026, idea de Rafa. Tomas a las 10:36 y 11:36 de NY del 0DTE: MVS con interés abierto y reparto del volumen por encima y por debajo del precio (en la de las 11:36, lo negociado en la última hora). Cada operación de la mañana se cruza con la última toma anterior a su entrada. No cambia ninguna regla: se mira si las operaciones con el MVS por encima del precio, o con el flujo arriba, van mejor."],
   ["Seguimiento", "Se anotan sin aplicarlos: VIX1D, gamma del día anterior, días macro y si antes de entrar se barrió el mínimo del día anterior (candidato a filtro)."],
 ];
 
@@ -96,7 +142,7 @@ export default function IntradayExperiment({ session }) {
         supabase.from("idxexp_config").select("*").eq("user_id", uid).maybeSingle(),
         supabase.from("idxexp_days").select("*").eq("user_id", uid).order("date", { ascending: false }),
         supabase.from("idxexp_trades").select("*").eq("user_id", uid).order("trade_date", { ascending: false }),
-        supabase.from("idxexp_mvs").select("id,date,slot,ts,spx,atm_iv,mvs_oi,mvs_vol,flip_oi,put_wall_oi,call_wall_oi,net_gex_oi,notes").eq("user_id", uid).order("date", { ascending: false }).order("slot", { ascending: true }),
+        supabase.from("idxexp_mvs").select("id,date,slot,ts,spx,atm_iv,mvs_oi,mvs_vol,flip_oi,put_wall_oi,call_wall_oi,net_gex_oi,flow,notes").eq("user_id", uid).order("date", { ascending: false }).order("slot", { ascending: true }),
         supabase.from("idxexp_struct").select("id,date,slot,kind,chosen,regime,rule,spx_entry,mvs_oi,em_points,legs,credit,max_loss,spx_settle,pnl").eq("user_id", uid).order("date", { ascending: false }).order("slot", { ascending: true }),
       ]);
       if (cancelled) return;
@@ -383,6 +429,73 @@ export default function IntradayExperiment({ session }) {
           </table>
         </div>
       </div>
+
+      <div className="panel">
+        <div className="panel-head"><div className="panel-title">En observación: MVS y flujo en la entrada (desde el 4-dic-2026)</div></div>
+        <div className="card-sub" style={{ marginBottom: 8 }}>
+          Idea de Rafa para afinar la señal: el precio tiende a ir hacia el MVS, así que un put spread debería ir mejor con el MVS
+          por encima del precio; y el flujo dice si se negocia más por encima o por debajo. Tomas a las 10:36 y 11:36 de NY con la
+          cadena 0DTE de IBKR. No se aplica: se anota para ver si separa las operaciones buenas de las malas.
+        </div>
+        {(() => {
+          const mj = morningJoin(trades, mvs);
+          const cell = ([n, a]) => (n ? `${n} · ${fmtSigned(a, 0)}` : "—");
+          return (
+            <>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Libro</th><th style={th}>MVS por encima</th><th style={th}>MVS por debajo</th><th style={th}>Flujo &gt; 50 % arriba</th><th style={th}>Flujo ≤ 50 % arriba</th></tr>
+                  </thead>
+                  <tbody>
+                    {mj.summary.map((r) => (
+                      <tr key={r.b}>
+                        <td>{r.label}</td>
+                        <td style={{ ...th, color: signColor(r.up[1]) }}>{cell(r.up)}</td>
+                        <td style={{ ...th, color: signColor(r.dn[1]) }}>{cell(r.dn)}</td>
+                        <td style={{ ...th, color: signColor(r.fu[1]) }}>{cell(r.fu)}</td>
+                        <td style={{ ...th, color: signColor(r.fd[1]) }}>{cell(r.fd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="card-sub" style={{ margin: "6px 0 12px" }}>Cada celda: operaciones · resultado medio.</div>
+              {mj.rows.length === 0 ? (
+                <div className="empty">La primera toma de la mañana es hoy a las 10:36 de Nueva York (16:36 en España).</div>
+              ) : (
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Fecha</th><th>Libro</th><th>Entrada</th><th style={th}>SPX</th><th>Toma</th><th style={th}>MVS</th>
+                        <th style={th}>MVS − precio</th><th style={th}>Flujo arriba</th><th style={th}>Calls</th><th style={th}>Centro</th><th style={th}>Resultado</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {mj.rows.map((r) => (
+                        <tr key={r.t.id}>
+                          <td className="mono">{fmtDate(r.t.trade_date)}</td>
+                          <td style={{ color: COLORS[r.t.book] }}>{BOOKS.find(([b]) => b === r.t.book)?.[1]}</td>
+                          <td className="mono">{r.t.entry_time}</td>
+                          <td style={th}>{fmtNum(num(r.t.spx_entry), 2)}</td>
+                          <td className="mono">{r.toma.hhmm}{r.posterior ? " (posterior)" : ""} · {r.flujoTramo}</td>
+                          <td style={th}>{fmtNum(r.mvs, 0)}</td>
+                          <td style={{ ...th, color: signColor(r.dist) }}>{r.dist == null ? "—" : `${r.dist > 0 ? "+" : ""}${fmtNum(r.dist, 0)}`}</td>
+                          <td style={th}>{r.pctArriba == null ? "—" : `${fmtNum(r.pctArriba, 0)}%`}</td>
+                          <td style={th}>{r.pctCalls == null ? "—" : `${fmtNum(r.pctCalls, 0)}%`}</td>
+                          <td style={th}>{r.centro == null ? "—" : `${r.centro > 0 ? "+" : ""}${fmtNum(r.centro, 0)}`}</td>
+                          <td style={{ ...th, color: signColor(num(r.t.pnl)) }}>{r.t.pnl == null ? "abierta" : fmtSigned(num(r.t.pnl), 0)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          );
+        })()}
+      </div>
         </>
       )}
       {subtab === "mvs" && (
@@ -424,7 +537,7 @@ export default function IntradayExperiment({ session }) {
         </div>
 
         <div className="panel-head" style={{ marginTop: 16 }}><div className="panel-title">Tomas</div></div>
-        {mvs.length === 0 ? (
+        {mvs.filter((r) => Number(r.slot) >= 13).length === 0 ? (
           <div className="empty">La primera toma será el 6-nov-2026 a las 13:01 de Nueva York (19:01 en España).</div>
         ) : (
           <div className="table-wrap table-scroll">
@@ -440,7 +553,7 @@ export default function IntradayExperiment({ session }) {
                 </tr>
               </thead>
               <tbody>
-                {mvs.map((r) => (
+                {mvs.filter((r) => Number(r.slot) >= 13).map((r) => (
                   <tr key={r.id}>
                     <td className="mono">{fmtDate(r.date)}</td>
                     <td className="mono">{r.slot}:00</td>
