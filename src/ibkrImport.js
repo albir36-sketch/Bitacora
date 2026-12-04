@@ -59,6 +59,7 @@ export function parseIbkrStatement(text) {
   const dividends = [];
   const stocks = [];
   const options = [];
+  const cashSettlements = [];
   let skippedAssignmentRows = 0;
   let seq = 0;
   let periodEnd = null, navFinal = null, baseCurrency = "EUR";
@@ -87,6 +88,15 @@ export function parseIbkrStatement(text) {
       baseCurrency = (row["Valor del campo"] || "EUR").trim();
     } else if (section === "Cambio en NAV" && (row["Nombre del campo"] || "").trim() === "Valor final") {
       navFinal = ibkrNum(row["Valor del campo"]);
+    } else if (section === "Opción de liquidación en efectivo") {
+      // "Asignación ( XSP 31MAR23 408 C )" con el importe cargado (-) o abonado (+) al vencer una opción sobre índice
+      const desc = String(row["Descripción"] || "");
+      const m = desc.match(/\(\s*([^)]+?)\s*\)/);
+      const sym = m ? parseOptionSymbol(m[1]) : null;
+      const amount = ibkrNum(row["Cantidad"]);
+      const date = String(row["Fecha"] || "").split(",")[0].trim();
+      if (!sym || amount == null || !date) continue;
+      cashSettlements.push({ ...sym, date, amount, currency: row["Divisa"] || "USD" });
     } else if (section === "Depósitos y retiradas") {
       const amount = ibkrNum(row["Cantidad"]);
       const date = (row["Fecha de liquidación"] || "").trim();
@@ -124,7 +134,7 @@ export function parseIbkrStatement(text) {
     }
   }
   const nav = periodEnd && navFinal != null ? { date: periodEnd, value: navFinal, currency: baseCurrency } : null;
-  return { cash, dividends, stocks, options, skippedAssignmentRows, nav };
+  return { cash, dividends, stocks, options, skippedAssignmentRows, nav, cashSettlements };
 }
 
 // ----------------------------------------------------------------------------
@@ -166,12 +176,33 @@ function mergePartials(fills) {
   return out;
 }
 
-export function planOptionImport(rawFills, existingTrades) {
+const INDEX_TICKERS = ["XSP", "SPX", "SPXW", "NDX", "NDXP", "RUT", "RUTW", "VIX"];
+export function planOptionImport(rawFills, existingTrades, cashSettlements = []) {
   const fills = mergePartials([...rawFills].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : a.seq - b.seq)));
   // "libro" simulado: lo que ya hay guardado + lo que se vaya creando en esta importación
   const book = existingTrades
     .filter((t) => t.type === "option")
     .map((t) => ({ ...t, legs: (t.legs || []).map((l) => ({ ...l })), _ext: true }));
+  // Liquidaciones en efectivo de índices: precio de cierre por contrato de la pata asignada/ejercida
+  // = |importe| / (100 × contratos asignados ese día en ese contrato)
+  const settleAmount = new Map();
+  for (const c of cashSettlements) {
+    const k = `${c.date}|${fillKey(c)}`;
+    settleAmount.set(k, (settleAmount.get(k) || 0) + c.amount);
+  }
+  const settleQty = new Map();
+  for (const f of fills) {
+    if (INDEX_TICKERS.includes(f.ticker) && (f.codes.includes("A") || f.codes.includes("Ex"))) {
+      const k = `${f.date}|${fillKey(f)}`;
+      settleQty.set(k, (settleQty.get(k) || 0) + Math.abs(f.qty));
+    }
+  }
+  const settledPriceOf = (f) => {
+    if (!INDEX_TICKERS.includes(f.ticker) || !(f.codes.includes("A") || f.codes.includes("Ex"))) return null;
+    const k = `${f.date}|${fillKey(f)}`;
+    if (!settleAmount.has(k) || !settleQty.get(k)) return null;
+    return Math.round((Math.abs(settleAmount.get(k)) / (100 * settleQty.get(k))) * 10000) / 10000;
+  };
   const ops = [];
   let opSeq = 0;
   let tempSeq = 0;
@@ -226,6 +257,8 @@ export function planOptionImport(rawFills, existingTrades) {
       const ls = t.legs.filter((x) => tradeLegKey(t, x) === fillKey(f));
       if (!ls.length) continue;
       if (isAssign && t.status === "assigned") return t;
+      const sp = settledPriceOf(f);
+      if (isAssign && sp != null && ls.every((l) => l.closePrice != null && Math.abs(l.closePrice - sp) <= PRICE_TOL)) return t;
       if (isExpiry && ls.every((l) => l.closePrice == null || Math.abs(l.closePrice) <= PRICE_TOL)) return t;
       if (!isExpiry && !isAssign && ls.every((l) => l.closePrice != null && Math.abs(l.closePrice - f.price) <= PRICE_TOL)) return t;
     }
@@ -302,8 +335,9 @@ export function planOptionImport(rawFills, existingTrades) {
     t.legs.forEach((l, i) => {
       if (done < count && tradeLegKey(t, l) === fillKey(f) && l.action === needAction && !t._pend[i]) {
         const isExpiry = f.codes.includes("Ep");
-        t._pend[i] = { price: isExpiry || f.codes.includes("A") || f.codes.includes("Ex") ? 0 : Math.round(f.price * 10000) / 10000 };
-        if (f.codes.includes("A") || f.codes.includes("Ex")) {
+        const sp = settledPriceOf(f);
+        t._pend[i] = { price: sp != null ? sp : isExpiry || f.codes.includes("A") || f.codes.includes("Ex") ? 0 : Math.round(f.price * 10000) / 10000 };
+        if (sp == null && (f.codes.includes("A") || f.codes.includes("Ex"))) {
           t._pendMeta.assigned = t._pendMeta.assigned || [];
           t._pendMeta.assigned.push({ date: f.date, leg: { ...l } });
         }
@@ -313,9 +347,10 @@ export function planOptionImport(rawFills, existingTrades) {
     const per = t.legs.length ? 1 : 1;
     t._pendMeta.commission += f.commission * (count * t.qty) / Math.abs(f.qty) || 0;
     if (f.date > t._pendMeta.lastDate) t._pendMeta.lastDate = f.date;
-    if (f.codes.includes("A") || f.codes.includes("Ex")) t._pendMeta.hasAssign = true;
+    const settled = settledPriceOf(f) != null;
+    if (!settled && (f.codes.includes("A") || f.codes.includes("Ex"))) t._pendMeta.hasAssign = true;
     if (!f.codes.includes("Ep")) t._pendMeta.expiryOnly = false;
-    t._pendMeta.lines.push(`${f.codes.includes("Ep") ? "venc." : f.codes.includes("A") ? "asign." : f.codes.includes("Ex") ? "ejerc." : "cierre"} ${f.strike}${f.optionType === "call" ? "C" : "P"} ${f.date.slice(5)}${f.codes.includes("Ep") || f.codes.includes("A") ? "" : ` @${fmt(f.price)}`}`);
+    t._pendMeta.lines.push(settled ? `liquid. efectivo ${f.strike}${f.optionType === "call" ? "C" : "P"} ${f.date.slice(5)} @${fmt(settledPriceOf(f))}` : `${f.codes.includes("Ep") ? "venc." : f.codes.includes("A") ? "asign." : f.codes.includes("Ex") ? "ejerc." : "cierre"} ${f.strike}${f.optionType === "call" ? "C" : "P"} ${f.date.slice(5)}${f.codes.includes("Ep") || f.codes.includes("A") ? "" : ` @${fmt(f.price)}`}`);
     return Object.keys(t._pend).length === t.legs.length;
   }
 
@@ -323,12 +358,16 @@ export function planOptionImport(rawFills, existingTrades) {
     const meta = t._pendMeta;
     const single = t.legs.length === 1;
     if (meta.hasAssign) {
-      if (single) {
+      if (single && INDEX_TICKERS.includes(t.ticker)) {
+        t.status = "closed";
+        t.closeDate = meta.lastDate;
+        doubt({ date: meta.lastDate, ticker: t.ticker }, label, "Opción sobre un índice liquidada en efectivo (no genera acciones) y no encuentro su importe en la sección \"Opción de liquidación en efectivo\" del informe. ¿Con qué precio de cierre la apunto?", { kind: "close" });
+      } else if (single) {
         t.status = "assigned";
         t.closeDate = meta.lastDate;
         addOp({ kind: "assign", status: "new", date: meta.lastDate, ticker: t.ticker, title: label, ref: ref(t), trade: { ...t, legs: t.legs.map((l) => ({ ...l })) }, closeDate: meta.lastDate,
           reason: "Se creará también la compra/venta de acciones al precio del strike." });
-      } else if (["XSP", "SPX", "SPXW", "NDX", "NDXP", "RUT", "RUTW", "VIX"].includes(t.ticker)) {
+      } else if (INDEX_TICKERS.includes(t.ticker)) {
         t.status = "closed";
         t.closeDate = meta.lastDate;
         doubt({ date: meta.lastDate, ticker: t.ticker }, `${label}`, "Spread sobre un índice liquidado en efectivo con una pata asignada/ejercida (no genera acciones). Dime cómo lo apuntas: ¿con qué precio de cierre pongo la pata liquidada?", { kind: "close" });

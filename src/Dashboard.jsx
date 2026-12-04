@@ -2640,7 +2640,7 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
           return;
         }
         setParsed(result);
-        const optPlan = planOptionImport(result.options, existingTrades);
+        const optPlan = planOptionImport(result.options, existingTrades, result.cashSettlements);
         setPlan(optPlan);
         const initOps = {};
         optPlan.ops.forEach((o) => { initOps[o.opId] = o.status === "new"; });
