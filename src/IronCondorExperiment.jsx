@@ -42,6 +42,7 @@ const DAILY_BOOKS = [
   ["pct_25", "Objetivo 25 %"],
   ["pct_50", "Objetivo 50 %"],
   ["stop_2x", "Stop 2× crédito"],
+  ["tp_100", "Take profit 100 $"],
   ["muros", "Cambio de muros"],
   ["muros_flujo", "Muros o flujo"],
 ];
@@ -49,8 +50,11 @@ const ORIGINS = {
   lunes_mediodia: "Lunes mediodía",
   lunes_cierre: "Lunes cierre",
   martes: "Martes",
-  diario_14: "Simétrico (±25)",
-  diario_14_asim: "Asimétrico (25/15 según gamma)",
+  manana_sim: "Mañana · simétrico (±25)",
+  manana_asim: "Mañana · asimétrico (25/15)",
+  manana_em: "Mañana · movimiento esperado",
+  diario_14: "Tarde · simétrico (±25)",
+  diario_14_asim: "Tarde · asimétrico (25/15)",
 };
 const REASONS = {
   viernes: "viernes",
@@ -62,21 +66,36 @@ const REASONS = {
   vencimiento_tarde: "vencimiento",
   toque_muro: "toque de muro",
   muro_movido: "muro movido",
+  tp_100: "take profit 100 $",
   flujo: "flujo",
 };
 
 const SUBTABS = [["resumen", "Resumen"], ["semanal", "Semanal"], ["diario", "Diario 0DTE"], ["reglas", "Reglas"]];
 
+const SCHEDULE = [
+  ["Diario de mañana: entrada", "16:46", "10:46"],
+  ["Semanal: revisión", "16:46", "10:46"],
+  ["Semanal: entrada lunes mediodía y martes", "17:46", "11:46"],
+  ["Diario de mañana: revisiones", "17:46 · 18:46 · 19:46", "11:46 · 12:46 · 13:46"],
+  ["Semanal: revisión", "19:46", "13:46"],
+  ["Diario de tarde: entrada (y revisión del de mañana)", "20:11", "14:11"],
+  ["Diarios: revisiones", "20:41 · 21:11 · 21:41", "14:41 · 15:11 · 15:41"],
+  ["Semanal: revisión, entrada lunes cierre y cierre del viernes", "21:49", "15:49"],
+  ["Vencimiento del 0DTE", "22:00", "16:00"],
+  ["Liquidación y resumen del día", "22:33", "16:33"],
+];
+
 const RULES = [
   ["Qué se prueba", "Idea de Rafa (6-dic-2026), tras sus pruebas en OptionStrat: si el iron condor funciona mejor que el doble calendario con los mismos strikes, y si un condor diario apoyado en los muros de gamma da una ventaja mecánica."],
   ["Cartera", "Teórica, con precios reales de IBKR y sin órdenes. Empieza el 7-dic-2026. Precio realista: ventas a medio − ¼ de la horquilla y compras a medio + ¼. Comisiones de 1,5 $ por pata y lado (6 $ al abrir y 6 $ más si se cierra antes del vencimiento)."],
-  ["Semanal", "Vendidas a delta ≈ 0,20 con vencimiento el viernes y alas de 15 puntos. Tres tandas: lunes a mediodía y lunes al cierre con los MISMOS strikes que el doble calendario de esa tanda (comparación directa), y martes a mediodía con strikes propios (como tus pruebas). Revisiones a las 10:46, 13:46 y 15:49 de NY; todo se cierra el viernes a las 15:49."],
+  ["Semanal", "Vendidas a delta ≈ 0,20 con vencimiento el viernes y alas de 15 puntos. Tres tandas: lunes a mediodía (17:46 España) y lunes al cierre (21:49) con los MISMOS strikes que el doble calendario de esa tanda, y martes a mediodía (17:46) con strikes propios, como tus pruebas. Revisiones a las 16:46, 19:46 y 21:49 de España; todo se cierra el viernes a las 21:49."],
   ["Libros semanales", "Hasta el viernes · Toque de vendida (se cierra en la revisión en que el precio ha tocado un strike vendido, gane o pierda) · Objetivo 25 % y 50 % del crédito · Stop cuando cerrar cueste 2× el crédito."],
-  ["Diario 0DTE", "A las 14:11 de NY con los muros de la toma de las 14 h (interés abierto y gamma de IBKR, como Sigma): put vendida en Put Wall − 25 y call vendida en Call Wall + 25 (margen por fuera, decisión de Rafa), alas de 20. Solo si el precio está entre las vendidas. Revisiones a las 14:41, 15:11 y 15:41."],
-  ["Libros diarios", "Al vencimiento · Toque de muro (el precio llega al Put Wall o al Call Wall de la entrada) · Objetivo 25 % y 50 % · Stop 2× · Cambio de muros (un muro se acerca al precio respecto a la entrada) · Muros o flujo (lo anterior, o si en la última media hora se negocia ≥ 70 % del volumen por encima o por debajo del precio, como mirar el Mapa de Intervalos)."],
-  ["Diario asimétrico", "Desde el 7-dic-2026, idea de Rafa para cobrar más prima: segunda operación diaria con los mismos muros y libros. Con gamma positiva (Net GEX de la toma de las 14 h > 0) la put va a Put Wall − 15 y la call a Call Wall + 25; con gamma negativa, al revés (put − 25, call + 15). Lógica: con gamma positiva el peligro suele estar arriba (deriva alcista y rango) y las puts, más caras por el sesgo, dan más prima al acercarlas; con gamma negativa las caídas se aceleran."],
+  ["Diario de mañana", "Entrada a las 16:46 de España (1 h 16 min después de la apertura) con los muros de la toma de la mañana. Tres variantes: simétrica (vendidas 25 puntos por fuera del Put Wall y del Call Wall), asimétrica (15/25 según la gamma, como la de tarde) y por movimiento esperado (vendidas a ± el movimiento esperado hasta el cierre). Alas de 20. Revisiones a las 17:46, 18:46, 19:46, 20:11, 20:41, 21:11 y 21:41."],
+  ["Diario de tarde", "Entrada a las 20:11 de España con los muros de la toma de las 20:01. Simétrica: put en Put Wall − 25 y call en Call Wall + 25 (margen por fuera, decisión de Rafa). Asimétrica: con gamma positiva put − 15 y call + 25; con gamma negativa al revés (idea de Rafa para cobrar más prima). Alas de 20. Revisiones a las 20:41, 21:11 y 21:41."],
+  ["Libros diarios", "Al vencimiento · Toque de muro (el precio llega al Put Wall o al Call Wall de la entrada) · Objetivo 25 % y 50 % · Stop 2× · Take profit de 100 $ netos (se mira también con las velas de 5 minutos de las patas entre revisiones) · Cambio de muros (un muro se acerca al precio respecto a la entrada) · Muros o flujo (lo anterior, o si desde la revisión anterior se negocia ≥ 70 % del volumen por encima o por debajo del precio, como mirar el Mapa de Intervalos)."],
   ["El MVS", "Se registra en cada revisión pero no es regla de salida: Rafa observó que cambia muy a menudo y luego se estabiliza; los muros cuestan más de mover."],
-  ["Ojo con la comparación", "El doble calendario gana cuando el precio va hacia un strike y pierde si se queda en el centro; el iron condor es justo al revés. Por eso conviene llevar los dos en paralelo: cada uno ganará en un tipo de semana distinto."],
+  ["Cambio de hora", "Las horas de España son las de invierno (6 horas más que Nueva York). En marzo y en octubre-noviembre hay 2-3 semanas en que la diferencia es de 5 horas, porque EE. UU. y Europa cambian la hora en fechas distintas: esas semanas todo pasa una hora antes en España."],
+  ["Ojo con la comparación", "El doble calendario gana cuando el precio va hacia un strike y pierde si se queda en el centro; el iron condor es justo al revés. Cada uno ganará en un tipo de semana distinto."],
 ];
 
 // ---------- diagrama de ejemplo ----------
@@ -223,7 +242,7 @@ export default function IronCondorExperiment({ session }) {
       key: o, label: ORIGINS[o], stats: bookStats(weekly.filter((t) => t.origin === o), exits, WEEKLY_BOOKS),
     }));
     weeklyRows.push({ key: "todas", label: "Todas las semanales", stats: bookStats(weekly, exits, WEEKLY_BOOKS) });
-    const dailyRows = ["diario_14", "diario_14_asim"].map((o) => ({
+    const dailyRows = ["manana_sim", "manana_asim", "manana_em", "diario_14", "diario_14_asim"].map((o) => ({
       key: o, label: ORIGINS[o], stats: bookStats(daily.filter((t) => t.origin === o), exits, DAILY_BOOKS),
     }));
     return { exitsByTrade, marksByTrade, dcByTrade, weekly, daily, weeklyRows, dailyRows };
@@ -291,8 +310,8 @@ export default function IronCondorExperiment({ session }) {
             <StatsTable rows={calc.dailyRows} books={DAILY_BOOKS} />
             {trades.length === 0 && (
               <div className="card-sub" style={{ marginTop: 10 }}>
-                Todavía no hay operaciones. Las primeras: el semanal el lunes {fmtDate(config.start_date)} a las 11:46 de Nueva York (17:46 en España)
-                y el diario ese mismo día a las 14:11 (20:11 en España).
+                Todavía no hay operaciones. Las primeras, el {fmtDate(config.start_date)}: diario de mañana a las 16:46 de España,
+                semanal a las 17:46 y diario de tarde a las 20:11. El horario completo está en la pestaña Reglas.
               </div>
             )}
           </div>
@@ -387,7 +406,7 @@ export default function IronCondorExperiment({ session }) {
                       return (
                         <tr key={t.id}>
                           <td>{fmtDate(t.trade_date)}</td>
-                          <td>{t.origin === "diario_14_asim" ? `Asimétrico · gamma ${t.regime || "?"}` : "Simétrico"}</td>
+                          <td>{ORIGINS[t.origin] || t.origin}{t.regime ? ` · gamma ${t.regime}` : ""}</td>
                           <td style={mono}>{strikesText(t)}</td>
                           <td style={th}>{fmtNum(num(t.spx_entry), 0)}</td>
                           <td style={th}>{fmtNum(num(t.put_wall), 0)} / {fmtNum(num(t.call_wall), 0)}</td>
@@ -420,6 +439,17 @@ export default function IronCondorExperiment({ session }) {
 
       {subtab === "reglas" && (
         <div className="panel">
+          <div className="panel-head"><div className="panel-title">Horario (hora de España)</div></div>
+          <div className="table-wrap" style={{ marginBottom: 16 }}>
+            <table>
+              <thead><tr><th>Qué</th><th style={{ textAlign: "right" }}>España</th><th style={{ textAlign: "right" }}>Nueva York</th></tr></thead>
+              <tbody>
+                {SCHEDULE.map(([k, es, ny], i) => (
+                  <tr key={i}><td>{k}</td><td style={{ textAlign: "right", fontWeight: 600 }}>{es}</td><td style={{ textAlign: "right", color: "var(--muted)" }}>{ny}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
           <div className="panel-head"><div className="panel-title">Reglas</div></div>
           <div className="table-wrap">
             <table>
