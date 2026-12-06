@@ -13,6 +13,7 @@ import CoveredCallExperiment from "./CoveredCallExperiment";
 import IntradayExperiment from "./IntradayExperiment";
 import DoubleCalendarExperiment from "./DoubleCalendarExperiment";
 import RiskDefinedExperiment from "./RiskDefinedExperiment";
+import IronCondorExperiment from "./IronCondorExperiment";
 import DisruptiveExperiment from "./DisruptiveExperiment";
 import { supabase } from "./supabaseClient";
 
@@ -1455,6 +1456,7 @@ export default function Dashboard({ session }) {
             { id: "intraday-experiment", label: "Exp. intradía", icon: Timer },
             { id: "dc-experiment", label: "Exp. doble calendario", icon: CalendarRange },
             { id: "rd-experiment", label: "Exp. riesgo definido", icon: Target },
+            { id: "ic-experiment", label: "Exp. iron condor", icon: Layers },
             { id: "dis-experiment", label: "Exp. disruptivas", icon: Rocket },
             { id: "options-experiment", label: "Exp. opciones (cerrado)", icon: Layers },
           ].map((item) => (
@@ -2089,6 +2091,7 @@ export default function Dashboard({ session }) {
         {view === "intraday-experiment" && <IntradayExperiment session={session} />}
         {view === "dc-experiment" && <DoubleCalendarExperiment session={session} />}
         {view === "rd-experiment" && <RiskDefinedExperiment session={session} />}
+        {view === "ic-experiment" && <IronCondorExperiment session={session} />}
         {view === "dis-experiment" && <DisruptiveExperiment session={session} />}
         </div>
       </div>
