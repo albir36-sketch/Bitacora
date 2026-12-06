@@ -299,7 +299,12 @@ export default function OptionsExperiment({ session }) {
       {error && <div className="error-banner">{error}</div>}
 
       <div className="panel">
-        <div className="eyebrow">EXPERIMENTO · CARTERA TEÓRICA DE OPCIONES</div>
+        <div className="eyebrow">EXPERIMENTO CERRADO · CARTERA TEÓRICA DE OPCIONES</div>
+        <div style={{ margin: "8px 0 10px", padding: "10px 12px", border: "1px solid var(--gold)", borderRadius: 8, color: "var(--text)", fontSize: 14 }}>
+          <strong>Cerrado el 6-dic-2026.</strong> Con el 90 % en el ETF monetario era liquidez más un poco de prima y no podía competir con una cartera de acciones a largo plazo;
+          además operaba muy poco (8 operaciones en dos meses, ninguna desde el 2-nov). Vender prima con riesgo limitado se sigue probando en los experimentos intradía,
+          doble calendario y riesgo definido. Resultado de las operaciones: −625 $. Los datos de abajo quedan como archivo.
+        </div>
         <div className="h1">¿Rinde más vender prima que tener las acciones?</div>
         <div className="card-sub" style={{ marginTop: 4 }}>
           Desde el {fmtDate(config.start_date)} con {fmtMoney(calc.startCapital, 0)} teóricos{calc.added ? `, ${fmtMoney(calc.invested, 0)} desde el 3-nov-2026 (la rentabilidad se mide sin contar las aportaciones)` : ""} · spreads de riesgo definido · comisión de {fmtMoney(num(config.commission_per_contract))} por contrato · {calc.cashTicker ? `liquidez en ${calc.cashTicker} (tipo a un día del dólar) desde el 19-oct-2026; antes no cobraba intereses` : "la liquidez no cobra intereses"}
