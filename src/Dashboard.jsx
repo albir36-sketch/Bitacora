@@ -1450,13 +1450,13 @@ export default function Dashboard({ session }) {
             { id: "trades", label: "Trades", icon: ListOrdered },
             { id: "analysis", label: "Análisis", icon: Search },
             { id: "experiment", label: "Experimento", icon: FlaskConical },
-            { id: "options-experiment", label: "Exp. opciones (cerrado)", icon: Layers },
             { id: "etf-experiment", label: "Exp. ETF", icon: PieChart },
             { id: "cc-experiment", label: "Exp. covered calls", icon: Shield },
             { id: "intraday-experiment", label: "Exp. intradía", icon: Timer },
             { id: "dc-experiment", label: "Exp. doble calendario", icon: CalendarRange },
             { id: "rd-experiment", label: "Exp. riesgo definido", icon: Target },
             { id: "dis-experiment", label: "Exp. disruptivas", icon: Rocket },
+            { id: "options-experiment", label: "Exp. opciones (cerrado)", icon: Layers },
           ].map((item) => (
             <button
               key={item.id}
