@@ -49,7 +49,8 @@ const ORIGINS = {
   lunes_mediodia: "Lunes mediodía",
   lunes_cierre: "Lunes cierre",
   martes: "Martes",
-  diario_14: "Diario 14 h",
+  diario_14: "Simétrico (±25)",
+  diario_14_asim: "Asimétrico (25/15 según gamma)",
 };
 const REASONS = {
   viernes: "viernes",
@@ -73,6 +74,7 @@ const RULES = [
   ["Libros semanales", "Hasta el viernes · Toque de vendida (se cierra en la revisión en que el precio ha tocado un strike vendido, gane o pierda) · Objetivo 25 % y 50 % del crédito · Stop cuando cerrar cueste 2× el crédito."],
   ["Diario 0DTE", "A las 14:11 de NY con los muros de la toma de las 14 h (interés abierto y gamma de IBKR, como Sigma): put vendida en Put Wall − 25 y call vendida en Call Wall + 25 (margen por fuera, decisión de Rafa), alas de 20. Solo si el precio está entre las vendidas. Revisiones a las 14:41, 15:11 y 15:41."],
   ["Libros diarios", "Al vencimiento · Toque de muro (el precio llega al Put Wall o al Call Wall de la entrada) · Objetivo 25 % y 50 % · Stop 2× · Cambio de muros (un muro se acerca al precio respecto a la entrada) · Muros o flujo (lo anterior, o si en la última media hora se negocia ≥ 70 % del volumen por encima o por debajo del precio, como mirar el Mapa de Intervalos)."],
+  ["Diario asimétrico", "Desde el 7-dic-2026, idea de Rafa para cobrar más prima: segunda operación diaria con los mismos muros y libros. Con gamma positiva (Net GEX de la toma de las 14 h > 0) la put va a Put Wall − 15 y la call a Call Wall + 25; con gamma negativa, al revés (put − 25, call + 15). Lógica: con gamma positiva el peligro suele estar arriba (deriva alcista y rango) y las puts, más caras por el sesgo, dan más prima al acercarlas; con gamma negativa las caídas se aceleran."],
   ["El MVS", "Se registra en cada revisión pero no es regla de salida: Rafa observó que cambia muy a menudo y luego se estabiliza; los muros cuestan más de mover."],
   ["Ojo con la comparación", "El doble calendario gana cuando el precio va hacia un strike y pierde si se queda en el centro; el iron condor es justo al revés. Por eso conviene llevar los dos en paralelo: cada uno ganará en un tipo de semana distinto."],
 ];
@@ -221,7 +223,9 @@ export default function IronCondorExperiment({ session }) {
       key: o, label: ORIGINS[o], stats: bookStats(weekly.filter((t) => t.origin === o), exits, WEEKLY_BOOKS),
     }));
     weeklyRows.push({ key: "todas", label: "Todas las semanales", stats: bookStats(weekly, exits, WEEKLY_BOOKS) });
-    const dailyRows = [{ key: "diario", label: "Diario 14 h", stats: bookStats(daily, exits, DAILY_BOOKS) }];
+    const dailyRows = ["diario_14", "diario_14_asim"].map((o) => ({
+      key: o, label: ORIGINS[o], stats: bookStats(daily.filter((t) => t.origin === o), exits, DAILY_BOOKS),
+    }));
     return { exitsByTrade, marksByTrade, dcByTrade, weekly, daily, weeklyRows, dailyRows };
   }, [trades, marks, exits, dcExits]);
 
@@ -367,6 +371,7 @@ export default function IronCondorExperiment({ session }) {
                   <thead>
                     <tr>
                       <th>Día</th>
+                      <th>Variante</th>
                       <th>Strikes</th>
                       <th style={th}>SPX</th>
                       <th style={th}>Muros (entrada)</th>
@@ -382,6 +387,7 @@ export default function IronCondorExperiment({ session }) {
                       return (
                         <tr key={t.id}>
                           <td>{fmtDate(t.trade_date)}</td>
+                          <td>{t.origin === "diario_14_asim" ? `Asimétrico · gamma ${t.regime || "?"}` : "Simétrico"}</td>
                           <td style={mono}>{strikesText(t)}</td>
                           <td style={th}>{fmtNum(num(t.spx_entry), 0)}</td>
                           <td style={th}>{fmtNum(num(t.put_wall), 0)} / {fmtNum(num(t.call_wall), 0)}</td>
