@@ -360,6 +360,8 @@ export default function Dashboard({ session }) {
   const [dividends, setDividends] = useState([]);
   const [showAddDividend, setShowAddDividend] = useState(false);
   const [snapshots, setSnapshots] = useState([]);
+  const [sortAdj, setSortAdj] = useState({ key: "ticker", dir: "asc" }); // orden de la tabla de precio medio ajustado
+  const [sortPos, setSortPos] = useState({ key: "ticker", dir: "asc" }); // orden del portafolio
   const [showAddSnapshot, setShowAddSnapshot] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -1844,12 +1846,12 @@ export default function Dashboard({ session }) {
               <table>
                 <thead>
                   <tr>
-                    <th>Ticker</th><th>Divisa</th><th>Acciones</th><th>$ Compra</th><th>+ Primas</th><th>+ Dividendos</th>
-                    <th>$ Ajustado</th><th>% Recuperado</th><th>% Rendimiento total</th>
+                    <SortTh label="Ticker" k="ticker" sort={sortAdj} setSort={setSortAdj} /><SortTh label="Divisa" k="currency" sort={sortAdj} setSort={setSortAdj} /><SortTh label="Acciones" k="shares" sort={sortAdj} setSort={setSortAdj} /><SortTh label="$ Compra" k="avgCost" sort={sortAdj} setSort={setSortAdj} /><SortTh label="+ Primas" k="optIncome" sort={sortAdj} setSort={setSortAdj} /><SortTh label="+ Dividendos" k="divIncome" sort={sortAdj} setSort={setSortAdj} />
+                    <SortTh label="$ Ajustado" k="adjustedAvg" sort={sortAdj} setSort={setSortAdj} /><SortTh label="% Recuperado" k="pctRecovered" sort={sortAdj} setSort={setSortAdj} /><SortTh label="% Rendimiento total" k="totalReturnPct" sort={sortAdj} setSort={setSortAdj} />
                   </tr>
                 </thead>
                 <tbody>
-                  {tickerAdjusted.map((r) => (
+                  {sortRows(tickerAdjusted, sortAdj, (r, k) => r[k]).map((r) => (
                     <Fragment key={r.ticker}>
                     <tr onClick={() => setExpandedTicker((cur) => (cur === r.ticker ? null : r.ticker))} style={{ cursor: "pointer" }} title="Pulsa para ver todo el historial de este ticker">
                       <td style={{ fontWeight: 500 }}>
@@ -1908,13 +1910,17 @@ export default function Dashboard({ session }) {
           {openPositions.length === 0 ? <div className="empty">Sin acciones ni ETFs en portafolio</div> : (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Ticker</th><th>Divisa</th><th>Acciones</th><th>$ Prom.</th><th>$ Actual</th><th>$ Mercado</th><th>P&L no realiz.</th><th>%</th><th></th></tr></thead>
+                <thead><tr><SortTh label="Ticker" k="ticker" sort={sortPos} setSort={setSortPos} /><SortTh label="Divisa" k="currency" sort={sortPos} setSort={setSortPos} /><SortTh label="Acciones" k="shares" sort={sortPos} setSort={setSortPos} /><SortTh label="$ Prom." k="avgCost" sort={sortPos} setSort={setSortPos} /><SortTh label="$ Actual" k="cur" sort={sortPos} setSort={setSortPos} /><SortTh label="$ Mercado" k="mv" sort={sortPos} setSort={setSortPos} /><SortTh label="P&L no realiz." k="pnl" sort={sortPos} setSort={setSortPos} /><SortTh label="%" k="pct" sort={sortPos} setSort={setSortPos} /><th></th></tr></thead>
                 <tbody>
-                  {openPositions.map((p) => {
-                    const cur = prices[p.ticker] ?? p.avgCost;
-                    const mv = cur * p.shares;
-                    const pnl = (cur - p.avgCost) * p.shares;
-                    const pct = p.avgCost ? (pnl / (p.avgCost * p.shares)) * 100 : 0;
+                  {sortRows(
+                    openPositions.map((p) => {
+                      const cur = prices[p.ticker] ?? p.avgCost;
+                      const pnl = (cur - p.avgCost) * p.shares;
+                      return { ...p, cur, mv: cur * p.shares, pnl, pct: p.avgCost ? (pnl / (p.avgCost * p.shares)) * 100 : 0 };
+                    }),
+                    sortPos, (r, k) => (k === "currency" ? (r.currency || "USD") : r[k])
+                  ).map((p) => {
+                    const { cur, mv, pnl, pct } = p;
                     return (
                       <tr key={p.ticker}>
                         <td style={{ fontWeight: 500 }}>{p.ticker}</td>
@@ -2611,6 +2617,33 @@ function isDupStock(s, existing) {
   return existing.some(
     (e) => e.type === "stock" && e.ticker === s.ticker && e.date === s.date && e.action === s.action &&
       Math.abs(e.qty - s.qty) < 0.001 && Math.abs((e.price ?? 0) - s.price) < 0.01
+  );
+}
+
+// --- Orden de tablas por encabezado ---
+function sortRows(rows, sort, getVal) {
+  const dir = sort.dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const va = getVal(a, sort.key), vb = getVal(b, sort.key);
+    const na = va == null || Number.isNaN(va), nb = vb == null || Number.isNaN(vb);
+    if (na && nb) return 0;
+    if (na) return 1; // los vacíos siempre al final
+    if (nb) return -1;
+    if (typeof va === "string" || typeof vb === "string") return String(va).localeCompare(String(vb), "es", { sensitivity: "base" }) * dir;
+    return (va - vb) * dir;
+  });
+}
+function SortTh({ label, k, sort, setSort }) {
+  const active = sort.key === k;
+  const textKeys = ["ticker", "currency"];
+  return (
+    <th
+      onClick={() => setSort((cur) => (cur.key === k ? { key: k, dir: cur.dir === "asc" ? "desc" : "asc" } : { key: k, dir: textKeys.includes(k) ? "asc" : "desc" }))}
+      style={{ cursor: "pointer", userSelect: "none", whiteSpace: "nowrap" }}
+      title="Pulsa para ordenar por esta columna"
+    >
+      {label}{active ? (sort.dir === "asc" ? " ▲" : " ▼") : ""}
+    </th>
   );
 }
 
