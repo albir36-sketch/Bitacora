@@ -5,6 +5,7 @@ import {
 } from "recharts";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento de opciones: cartera TEÓRICA de 10.000 $ que vende prima con riesgo definido
 // (put spreads sobre empresas y sobre índices, call spreads e iron condor) y se compara con la cartera de acciones del otro
@@ -96,6 +97,8 @@ function maxDrawdown(values) {
 export default function OptionsExperiment({ session }) {
   const userId = session.user.id;
   const [data, setData] = useState(null);
+  const [sortOptOpen, setSortOptOpen] = useState(null);
+  const [sortOptClosed, setSortOptClosed] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState({});
@@ -374,19 +377,19 @@ export default function OptionsExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Operación</th>
-                  <th style={th}>Strikes</th>
-                  <th style={th}>Vence</th>
-                  <th style={th}>Crédito</th>
-                  <th style={th}>Ahora</th>
-                  <th style={th}>Resultado</th>
-                  <th style={th}>Objetivo</th>
-                  <th style={th}>Stop</th>
-                  <th style={th}>Riesgo máx.</th>
+                  <SortTh label="Operación" k="ticker" sort={sortOptOpen} setSort={setSortOptOpen} text />
+                  <SortTh label="Strikes" k="legsText" sort={sortOptOpen} setSort={setSortOptOpen} text style={th} />
+                  <SortTh label="Vence" k="expiry" sort={sortOptOpen} setSort={setSortOptOpen} style={th} />
+                  <SortTh label="Crédito" k="credit" sort={sortOptOpen} setSort={setSortOptOpen} style={th} />
+                  <SortTh label="Ahora" k="mark" sort={sortOptOpen} setSort={setSortOptOpen} style={th} />
+                  <SortTh label="Resultado" k="pnl" sort={sortOptOpen} setSort={setSortOptOpen} style={th} />
+                  <SortTh label="Objetivo" k="target" sort={sortOptOpen} setSort={setSortOptOpen} style={th} />
+                  <SortTh label="Stop" k="stop" sort={sortOptOpen} setSort={setSortOptOpen} style={th} />
+                  <SortTh label="Riesgo máx." k="maxRisk" sort={sortOptOpen} setSort={setSortOptOpen} style={th} />
                 </tr>
               </thead>
               <tbody>
-                {calc.open.map((r) => (
+                {sortRows(calc.open, sortOptOpen).map((r) => (
                   <Fragment key={r.id}>
                     <tr onClick={() => setExpanded((e) => ({ ...e, [r.id]: !e[r.id] }))} style={{ cursor: "pointer" }}>
                       <td>
@@ -478,17 +481,17 @@ export default function OptionsExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Operación</th>
-                  <th style={th}>Strikes</th>
-                  <th style={th}>Entrada</th>
-                  <th style={th}>Salida</th>
-                  <th style={th}>Motivo</th>
-                  <th style={th}>Resultado</th>
-                  <th style={th}>Sobre riesgo</th>
+                  <SortTh label="Operación" k="ticker" sort={sortOptClosed} setSort={setSortOptClosed} text />
+                  <SortTh label="Strikes" k="legsText" sort={sortOptClosed} setSort={setSortOptClosed} text style={th} />
+                  <SortTh label="Entrada" k="entry_date" sort={sortOptClosed} setSort={setSortOptClosed} style={th} />
+                  <SortTh label="Salida" k="exit_date" sort={sortOptClosed} setSort={setSortOptClosed} style={th} />
+                  <SortTh label="Motivo" k="exit_reason" sort={sortOptClosed} setSort={setSortOptClosed} text style={th} />
+                  <SortTh label="Resultado" k="pnl" sort={sortOptClosed} setSort={setSortOptClosed} style={th} />
+                  <SortTh label="Sobre riesgo" k="retOnRisk" sort={sortOptClosed} setSort={setSortOptClosed} style={th} />
                 </tr>
               </thead>
               <tbody>
-                {calc.closedRows.map((r) => (
+                {sortRows(calc.closedRows, sortOptClosed).map((r) => (
                   <tr key={r.id}>
                     <td><span className="mono" style={{ fontWeight: 600 }}>{r.ticker}</span> <span style={{ color: "var(--muted)", fontSize: 13 }}>{STRATEGY_LABEL[r.strategy]}</span></td>
                     <td style={td}>{r.legsText || "—"}</td>

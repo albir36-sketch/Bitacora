@@ -4,6 +4,7 @@ import {
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento EN VIVO de iron condor en SPX (cartera TEÓRICA, desde el 7-dic-2026). Idea de Rafa (6-dic-2026).
 // A) Semanal: mismas vendidas que el doble calendario (delta 0,20), alas de 15; tandas lunes mediodía, lunes cierre y martes.
@@ -189,6 +190,10 @@ function StatsTable({ rows, books }) {
 }
 
 export default function IronCondorExperiment({ session }) {
+  const [sortWeekly, setSortWeekly] = useState(null);
+  const sortWeeklyG = { spx_entry: (r) => num(r.spx_entry), credit: (r) => num(r.credit), max_loss: (r) => num(r.max_loss), strikes: (r) => strikesText(r), put_wall: (r) => num(r.put_wall) };
+  const [sortDaily, setSortDaily] = useState(null);
+  const sortDailyG = { spx_entry: (r) => num(r.spx_entry), credit: (r) => num(r.credit), max_loss: (r) => num(r.max_loss), strikes: (r) => strikesText(r), put_wall: (r) => num(r.put_wall) };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [config, setConfig] = useState(null);
@@ -331,19 +336,19 @@ export default function IronCondorExperiment({ session }) {
                 <table>
                   <thead>
                     <tr>
-                      <th>Entrada</th>
-                      <th>Tanda</th>
-                      <th>Strikes</th>
-                      <th style={th}>SPX</th>
-                      <th style={th}>Crédito</th>
-                      <th style={th}>Pérdida máx.</th>
+                      <SortTh label="Entrada" k="entry_ts" sort={sortWeekly} setSort={setSortWeekly} />
+                      <SortTh label="Tanda" k="origin" sort={sortWeekly} setSort={setSortWeekly} text />
+                      <SortTh label="Strikes" k="strikes" sort={sortWeekly} setSort={setSortWeekly} text />
+                      <SortTh label="SPX" k="spx_entry" sort={sortWeekly} setSort={setSortWeekly} style={th} />
+                      <SortTh label="Crédito" k="credit" sort={sortWeekly} setSort={setSortWeekly} style={th} />
+                      <SortTh label="Pérdida máx." k="max_loss" sort={sortWeekly} setSort={setSortWeekly} style={th} />
                       <th style={th}>P&L actual</th>
                       {WEEKLY_BOOKS.map(([b, bl]) => <th key={b} style={th}>{bl}</th>)}
                       <th style={th}>Doble calendario (toque / viernes)</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {calc.weekly.map((t) => {
+                    {sortRows(calc.weekly, sortWeekly, sortWeeklyG).map((t) => {
                       const cur = currentPnl(t, WEEKLY_BOOKS);
                       const dc = t.dc_trade_id ? calc.dcByTrade[t.dc_trade_id] || {} : null;
                       return (
@@ -389,19 +394,19 @@ export default function IronCondorExperiment({ session }) {
                 <table>
                   <thead>
                     <tr>
-                      <th>Día</th>
-                      <th>Variante</th>
-                      <th>Strikes</th>
-                      <th style={th}>SPX</th>
-                      <th style={th}>Muros (entrada)</th>
-                      <th style={th}>Crédito</th>
-                      <th style={th}>Pérdida máx.</th>
+                      <SortTh label="Día" k="trade_date" sort={sortDaily} setSort={setSortDaily} />
+                      <SortTh label="Variante" k="origin" sort={sortDaily} setSort={setSortDaily} text />
+                      <SortTh label="Strikes" k="strikes" sort={sortDaily} setSort={setSortDaily} text />
+                      <SortTh label="SPX" k="spx_entry" sort={sortDaily} setSort={setSortDaily} style={th} />
+                      <SortTh label="Muros (entrada)" k="put_wall" sort={sortDaily} setSort={setSortDaily} style={th} />
+                      <SortTh label="Crédito" k="credit" sort={sortDaily} setSort={setSortDaily} style={th} />
+                      <SortTh label="Pérdida máx." k="max_loss" sort={sortDaily} setSort={setSortDaily} style={th} />
                       <th>Revisiones (muros · flujo % arriba)</th>
                       {DAILY_BOOKS.map(([b, bl]) => <th key={b} style={th}>{bl}</th>)}
                     </tr>
                   </thead>
                   <tbody>
-                    {calc.daily.map((t) => {
+                    {sortRows(calc.daily, sortDaily, sortDailyG).map((t) => {
                       const ms = (calc.marksByTrade[t.id] || []).slice(1);
                       return (
                         <tr key={t.id}>

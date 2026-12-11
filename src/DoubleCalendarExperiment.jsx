@@ -4,6 +4,7 @@ import {
   Tooltip, ResponsiveContainer, ReferenceLine, Legend,
 } from "recharts";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento EN VIVO del doble calendario semanal en SPX, NDX, QQQ y DJX (cartera TEÓRICA; SPX desde el 27-oct-2026, el resto desde el 2-nov-2026).
 // Entrada el lunes a las 15:44 NY: put y call a delta 0,20 que vencen el viernes, largas del siguiente día hábil.
@@ -73,6 +74,8 @@ const RULES = [
 ];
 
 export default function DoubleCalendarExperiment({ session }) {
+  const [sortDc, setSortDc] = useState(null);
+  const sortDcG = { underlying: (r) => r.underlying || "SPX", tanda: (r) => tandaOf(r), strikes: (r) => strikesTxt(r), debit: (r) => num(r.debit) };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [config, setConfig] = useState(null);
@@ -403,12 +406,12 @@ export default function DoubleCalendarExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Semana</th>
-                  <th>Índice</th>
-                  <th>Tanda</th>
-                  <th>Strikes</th>
-                  <th>Vencimientos</th>
-                  <th style={th}>Débito</th>
+                  <SortTh label="Semana" k="week_start" sort={sortDc} setSort={setSortDc} />
+                  <SortTh label="Índice" k="underlying" sort={sortDc} setSort={setSortDc} text />
+                  <SortTh label="Tanda" k="tanda" sort={sortDc} setSort={setSortDc} text />
+                  <SortTh label="Strikes" k="strikes" sort={sortDc} setSort={setSortDc} text />
+                  <SortTh label="Vencimientos" k="short_exp" sort={sortDc} setSort={setSortDc} />
+                  <SortTh label="Débito" k="debit" sort={sortDc} setSort={setSortDc} style={th} />
                   {BOOKS.map(([b, label]) => (
                     <th key={b} style={{ color: COLORS[b] }}>{label}</th>
                   ))}
@@ -416,7 +419,7 @@ export default function DoubleCalendarExperiment({ session }) {
                 </tr>
               </thead>
               <tbody>
-                {calc.trades.map((t) => {
+                {sortRows(calc.trades, sortDc, sortDcG).map((t) => {
                   const ex = calc.exitsByTrade[t.id] || {};
                   return (
                     <tr key={t.id}>

@@ -4,6 +4,7 @@ import {
   Tooltip, ResponsiveContainer, ReferenceLine, Legend,
 } from "recharts";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento intradía 0DTE en el SPX: cartera TEÓRICA, tres libros de put credit spreads del mismo día.
 //   'senal'   → señal de media 30 en velas de 5 min (primera señal alcista entre las 10:00 y las 12:00 de NY).
@@ -121,6 +122,10 @@ const RULES = [
 ];
 
 export default function IntradayExperiment({ session }) {
+  const [sortDays, setSortDays] = useState(null);
+  const sortDaysG = { spx_close: (r) => num(r.spx_close), vix1d_prev: (r) => num(r.vix1d_prev), signal_time: (r) => r.signal_dir ? r.signal_time : null };
+  const [sortMj, setSortMj] = useState(null);
+  const sortMjG = { d: (r) => r.t.trade_date, b: (r) => r.t.book, h: (r) => r.t.entry_time, spx: (r) => num(r.t.spx_entry), mvs: (r) => r.mvs, pnl: (r) => num(r.t.pnl) };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [config, setConfig] = useState(null);
@@ -359,10 +364,10 @@ export default function IntradayExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Fecha</th>
-                  <th style={th}>Cierre SPX</th>
-                  <th style={th}>VIX1D</th>
-                  <th>Señal</th>
+                  <SortTh label="Fecha" k="date" sort={sortDays} setSort={setSortDays} />
+                  <SortTh label="Cierre SPX" k="spx_close" sort={sortDays} setSort={setSortDays} style={th} />
+                  <SortTh label="VIX1D" k="vix1d_prev" sort={sortDays} setSort={setSortDays} style={th} />
+                  <SortTh label="Señal" k="signal_time" sort={sortDays} setSort={setSortDays} text />
                   <th>EMA 35</th>
                   {BOOKS.map(([b, label]) => (
                     <th key={b} colSpan={3} style={{ color: COLORS[b] }}>{label}: spread · crédito · resultado</th>
@@ -372,7 +377,7 @@ export default function IntradayExperiment({ session }) {
                 </tr>
               </thead>
               <tbody>
-                {days.map((d) => {
+                {sortRows(days, sortDays, sortDaysG).map((d) => {
                   const spread = (t) => (t ? `${fmtNum(num(t.short_strike), 0)}/${fmtNum(num(t.long_strike), 0)} · ${t.entry_time}` : "—");
                   return (
                     <tr key={d.date}>
@@ -468,12 +473,12 @@ export default function IntradayExperiment({ session }) {
                   <table>
                     <thead>
                       <tr>
-                        <th>Fecha</th><th>Libro</th><th>Entrada</th><th style={th}>SPX</th><th>Toma</th><th style={th}>MVS</th>
-                        <th style={th}>MVS − precio</th><th style={th}>Flujo arriba</th><th style={th}>Calls</th><th style={th}>Centro</th><th style={th}>Resultado</th>
+                        <SortTh label="Fecha" k="d" sort={sortMj} setSort={setSortMj} /><SortTh label="Libro" k="b" sort={sortMj} setSort={setSortMj} text /><SortTh label="Entrada" k="h" sort={sortMj} setSort={setSortMj} text /><SortTh label="SPX" k="spx" sort={sortMj} setSort={setSortMj} style={th} /><th>Toma</th><SortTh label="MVS" k="mvs" sort={sortMj} setSort={setSortMj} style={th} />
+                        <th style={th}>MVS − precio</th><th style={th}>Flujo arriba</th><th style={th}>Calls</th><th style={th}>Centro</th><SortTh label="Resultado" k="pnl" sort={sortMj} setSort={setSortMj} style={th} />
                       </tr>
                     </thead>
                     <tbody>
-                      {mj.rows.map((r) => (
+                      {sortRows(mj.rows, sortMj, sortMjG).map((r) => (
                         <tr key={r.t.id}>
                           <td className="mono">{fmtDate(r.t.trade_date)}</td>
                           <td style={{ color: COLORS[r.t.book] }}>{BOOKS.find(([b]) => b === r.t.book)?.[1]}</td>

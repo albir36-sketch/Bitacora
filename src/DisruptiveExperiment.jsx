@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento de empresas disruptivas: cartera TEÓRICA de 10 empresas a 1.000 $ cada una,
 // pequeñas o medianas con un modelo de negocio disruptivo, que se mantienen hasta que se rompe la tesis.
@@ -85,6 +86,8 @@ function bookStats(rows, priceOf, dividends) {
 }
 
 export default function DisruptiveExperiment({ session }) {
+  const [sortOpen, setSortOpen] = useState(null);
+  const [sortSold, setSortSold] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [config, setConfig] = useState(null);
@@ -219,16 +222,16 @@ export default function DisruptiveExperiment({ session }) {
               <table>
                 <thead>
                   <tr>
-                    <th>Empresa</th>
-                    <th>Cambio</th>
-                    <th style={th}>Entrada</th>
-                    <th style={th}>Ahora</th>
-                    <th style={th}>Resultado</th>
+                    <SortTh label="Empresa" k="ticker" sort={sortOpen} setSort={setSortOpen} text />
+                    <SortTh label="Cambio" k="sector" sort={sortOpen} setSort={setSortOpen} text />
+                    <SortTh label="Entrada" k="entry_price" sort={sortOpen} setSort={setSortOpen} style={th} />
+                    <SortTh label="Ahora" k="now" sort={sortOpen} setSort={setSortOpen} style={th} />
+                    <SortTh label="Resultado" k="ret" sort={sortOpen} setSort={setSortOpen} style={th} />
                     <th>Última comprobación</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {st.open.map((p) => {
+                  {sortRows(st.open, sortOpen, { entry_price: (r) => num(r.entry_price) }).map((p) => {
                     const lc = lastCheck(p.id);
                     return (
                       <tr key={p.id} title={[p.thesis, p.sell_conditions && `Venta: ${p.sell_conditions}`].filter(Boolean).join("\n\n")}>
@@ -253,9 +256,9 @@ export default function DisruptiveExperiment({ session }) {
           <div className="panel-head"><div className="panel-title">Vendidas ({calc.main.closed.length})</div></div>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Empresa</th><th>Salida</th><th>Tipo</th><th style={th}>Resultado</th><th>Motivo</th></tr></thead>
+              <thead><tr><SortTh label="Empresa" k="ticker" sort={sortSold} setSort={setSortSold} text /><SortTh label="Salida" k="exit_date" sort={sortSold} setSort={setSortSold} /><SortTh label="Tipo" k="exit_type" sort={sortSold} setSort={setSortSold} text /><SortTh label="Resultado" k="ret" sort={sortSold} setSort={setSortSold} style={th} /><SortTh label="Motivo" k="exit_reason" sort={sortSold} setSort={setSortSold} text /></tr></thead>
               <tbody>
-                {calc.main.closed.map((p) => (
+                {sortRows(calc.main.closed, sortSold).map((p) => (
                   <tr key={p.id}>
                     <td className="mono" style={{ fontWeight: 600 }}>{p.ticker}</td>
                     <td>{fmtDate(p.exit_date)}</td>

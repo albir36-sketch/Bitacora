@@ -4,6 +4,7 @@ import {
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento EN VIVO de estrategias de riesgo definido en SPX (cartera TEÓRICA, desde el 16-nov-2026).
 // Cinco estrategias, cada una con dos libros de salida. Tareas programadas: toma y entradas a las 15:21 NY,
@@ -200,6 +201,8 @@ function Payoff({ strat }) {
 }
 
 export default function RiskDefinedExperiment({ session }) {
+  const [sortRd, setSortRd] = useState(null);
+  const sortRdG = { legs: (r) => legsText(r.legs), spx_entry: (r) => num(r.spx_entry), debit: (r) => num(r.debit), max_loss: (r) => num(r.max_loss), max_profit: (r) => num(r.max_profit) };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [config, setConfig] = useState(null);
@@ -360,20 +363,20 @@ export default function RiskDefinedExperiment({ session }) {
                 <table>
                   <thead>
                     <tr>
-                      <th>Entrada</th>
-                      <th>Patas</th>
-                      <th style={th}>SPX</th>
-                      <th style={th}>Débito</th>
-                      <th style={th}>Pérdida máx.</th>
-                      <th style={th}>Ganancia máx.</th>
+                      <SortTh label="Entrada" k="entry_ts" sort={sortRd} setSort={setSortRd} />
+                      <SortTh label="Patas" k="legs" sort={sortRd} setSort={setSortRd} text />
+                      <SortTh label="SPX" k="spx_entry" sort={sortRd} setSort={setSortRd} style={th} />
+                      <SortTh label="Débito" k="debit" sort={sortRd} setSort={setSortRd} style={th} />
+                      <SortTh label="Pérdida máx." k="max_loss" sort={sortRd} setSort={setSortRd} style={th} />
+                      <SortTh label="Ganancia máx." k="max_profit" sort={sortRd} setSort={setSortRd} style={th} />
                       <th style={th}>MVS / muros</th>
-                      <th>Tendencia</th>
+                      <SortTh label="Tendencia" k="trend" sort={sortRd} setSort={setSortRd} text />
                       <th style={th}>P&L actual</th>
                       {strat.books.map(([b, bl]) => <th key={b} style={th}>{bl}</th>)}
                     </tr>
                   </thead>
                   <tbody>
-                    {trades.filter((t) => t.strategy === strat.key).map((t) => {
+                    {sortRows(trades.filter((t) => t.strategy === strat.key), sortRd, sortRdG).map((t) => {
                       const lm = calc.lastMark[t.id];
                       const ex = calc.exitsByTrade[t.id] || {};
                       const open = strat.books.some(([b]) => !ex[b]);

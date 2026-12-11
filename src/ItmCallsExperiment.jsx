@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento de calls muy en el dinero: cartera TEÓRICA de 100.000 $ con las mismas empresas y pesos
 // que la cartera de acciones, pero tomando la exposición con calls ITM (delta 0,85-0,92) cuando la
@@ -41,6 +42,8 @@ const RULES = [
 ];
 
 export default function ItmCallsExperiment({ session }) {
+  const [sortItm, setSortItm] = useState(null);
+  const sortItmG = { qty: (r) => Number(r.qty), entry_price: (r) => Number(r.entry_price), delta_entry: (r) => r.delta_entry == null ? null : Number(r.delta_entry), net_cost_pct: (r) => r.net_cost_pct == null ? null : Number(r.net_cost_pct) };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [config, setConfig] = useState(null);
@@ -181,18 +184,18 @@ export default function ItmCallsExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Empresa</th>
-                  <th>Instrumento</th>
-                  <th style={th}>Cantidad</th>
-                  <th style={th}>Entrada</th>
-                  <th style={th}>Ahora</th>
-                  <th style={th}>Delta</th>
-                  <th style={th}>Coste neto</th>
-                  <th style={th}>Resultado</th>
+                  <SortTh label="Empresa" k="ticker" sort={sortItm} setSort={setSortItm} text />
+                  <SortTh label="Instrumento" k="kind" sort={sortItm} setSort={setSortItm} text />
+                  <SortTh label="Cantidad" k="qty" sort={sortItm} setSort={setSortItm} style={th} />
+                  <SortTh label="Entrada" k="entry_price" sort={sortItm} setSort={setSortItm} style={th} />
+                  <SortTh label="Ahora" k="markNow" sort={sortItm} setSort={setSortItm} style={th} />
+                  <SortTh label="Delta" k="delta_entry" sort={sortItm} setSort={setSortItm} style={th} />
+                  <SortTh label="Coste neto" k="net_cost_pct" sort={sortItm} setSort={setSortItm} style={th} />
+                  <SortTh label="Resultado" k="pnl" sort={sortItm} setSort={setSortItm} style={th} />
                 </tr>
               </thead>
               <tbody>
-                {calc.open.map((p) => (
+                {sortRows(calc.open, sortItm, sortItmG).map((p) => (
                   <tr key={p.id}>
                     <td><span className="mono" style={{ fontWeight: 600 }}>{p.ticker}</span> <span style={{ color: "var(--muted)", fontSize: 13 }}>{p.name}</span></td>
                     <td>{p.kind === "call" ? `Call ${fmtNum(num(p.strike), 0)} · ${fmtDate(p.expiry)} (${daysTo(p.expiry)} d)` : "Acciones"}</td>

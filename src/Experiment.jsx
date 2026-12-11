@@ -5,6 +5,7 @@ import {
 } from "recharts";
 import { RefreshCw, ChevronDown, ChevronRight, Download } from "lucide-react";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento "¿podemos batir a los índices?": una cartera TEÓRICA (no son operaciones reales)
 // que se compara, acción por acción y en conjunto, contra el S&P 500 (SPY) y el Nasdaq-100 (QQQ).
@@ -139,6 +140,8 @@ export default function Experiment({ session }) {
   const [refreshing, setRefreshing] = useState(false);
   const [progress, setProgress] = useState("");
   const [sortBy, setSortBy] = useState("peso");
+  const [sortClosed, setSortClosed] = useState(null);
+  const [hdrSort, setHdrSort] = useState(null); // orden por encabezado de la tabla (sustituye a las pestañas mientras esté activo)
   const [expanded, setExpanded] = useState({});
   const [exporting, setExporting] = useState(false);
 
@@ -264,12 +267,15 @@ export default function Experiment({ session }) {
 
   const sortedOpen = useMemo(() => {
     if (!calc) return [];
+    if (hdrSort) {
+      return sortRows(calc.open, hdrSort, { ticker: (r) => r.ticker, weight: (r) => r.weightNow, ret: (r) => r.ret, vsSpy: (r) => r.vsSpy, vsQqq: (r) => r.vsQqq, entry: (r) => r.entry, last: (r) => r.last, contrib: (r) => r.contrib });
+    }
     const arr = [...calc.open];
     if (sortBy === "rent") arr.sort((a, b) => (b.ret ?? -1e9) - (a.ret ?? -1e9));
     else if (sortBy === "vs") arr.sort((a, b) => (b.vsSpy ?? -1e9) - (a.vsSpy ?? -1e9));
     else arr.sort((a, b) => (b.weightNow ?? 0) - (a.weightNow ?? 0));
     return arr;
-  }, [calc, sortBy]);
+  }, [calc, sortBy, hdrSort]);
 
   // ---------- actualizar precios + guardar la foto del día ----------
   async function refresh() {
@@ -444,7 +450,7 @@ export default function Experiment({ session }) {
             </button>
             <div className="tabs">
               {[["peso", "Peso"], ["rent", "Rentabilidad"], ["vs", "Vs S&P 500"]].map(([k, label]) => (
-                <button key={k} className={`tab ${sortBy === k ? "active" : ""}`} onClick={() => setSortBy(k)}>{label}</button>
+                <button key={k} className={`tab ${sortBy === k ? "active" : ""}`} onClick={() => { setSortBy(k); setHdrSort(null); }}>{label}</button>
               ))}
             </div>
           </div>
@@ -453,14 +459,14 @@ export default function Experiment({ session }) {
           <table>
             <thead>
               <tr>
-                <th>Empresa</th>
-                <th style={th}>Peso</th>
-                <th style={th}>Rent.</th>
-                <th style={th}>Vs S&P 500</th>
-                <th style={th}>Vs QQQ</th>
-                <th style={th}>Entrada</th>
-                <th style={th}>Actual</th>
-                <th style={th}>Aporta</th>
+                <SortTh label="Empresa" k="ticker" text sort={hdrSort} setSort={setHdrSort} />
+                <SortTh label="Peso" k="weight" sort={hdrSort} setSort={setHdrSort} style={th} />
+                <SortTh label="Rent." k="ret" sort={hdrSort} setSort={setHdrSort} style={th} />
+                <SortTh label="Vs S&P 500" k="vsSpy" sort={hdrSort} setSort={setHdrSort} style={th} />
+                <SortTh label="Vs QQQ" k="vsQqq" sort={hdrSort} setSort={setHdrSort} style={th} />
+                <SortTh label="Entrada" k="entry" sort={hdrSort} setSort={setHdrSort} style={th} />
+                <SortTh label="Actual" k="last" sort={hdrSort} setSort={setHdrSort} style={th} />
+                <SortTh label="Aporta" k="contrib" sort={hdrSort} setSort={setHdrSort} style={th} />
               </tr>
             </thead>
             <tbody>
@@ -518,17 +524,17 @@ export default function Experiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Empresa</th>
-                  <th style={th}>Entrada</th>
-                  <th style={th}>Salida</th>
-                  <th style={th}>Rent.</th>
-                  <th style={th}>Vs S&P 500</th>
-                  <th style={th}>Vs QQQ</th>
-                  <th style={th}>Desde que salió</th>
+                  <SortTh label="Empresa" k="ticker" text sort={sortClosed} setSort={setSortClosed} />
+                  <SortTh label="Entrada" k="entry_date" sort={sortClosed} setSort={setSortClosed} style={th} />
+                  <SortTh label="Salida" k="exit_date" sort={sortClosed} setSort={setSortClosed} style={th} />
+                  <SortTh label="Rent." k="ret" sort={sortClosed} setSort={setSortClosed} style={th} />
+                  <SortTh label="Vs S&P 500" k="vsSpy" sort={sortClosed} setSort={setSortClosed} style={th} />
+                  <SortTh label="Vs QQQ" k="vsQqq" sort={sortClosed} setSort={setSortClosed} style={th} />
+                  <SortTh label="Desde que salió" k="afterExit" sort={sortClosed} setSort={setSortClosed} style={th} />
                 </tr>
               </thead>
               <tbody>
-                {calc.closedRows.map((r) => (
+                {sortRows(calc.closedRows, sortClosed).map((r) => (
                   <Fragment key={r.id}>
                     <tr>
                       <td><span className="mono" style={{ fontWeight: 600 }}>{r.ticker}</span> <span style={{ color: "var(--muted)", fontSize: 13 }}>{r.name}</span></td>

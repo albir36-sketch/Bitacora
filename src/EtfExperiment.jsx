@@ -5,6 +5,7 @@ import {
 } from "recharts";
 import { RefreshCw } from "lucide-react";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento de ETF: cartera TEÓRICA de 10.000 $ en ETF sectoriales de EE. UU., elegidos según la
 // fase del ciclo económico con reglas fijas. Se compara con el S&P 500 (SPY), el Nasdaq-100 (QQQ)
@@ -97,6 +98,10 @@ export default function EtfExperiment({ session }) {
   const [log, setLog] = useState([]);
   const [dividends, setDividends] = useState([]);
   const [watch, setWatch] = useState([]);
+  const [sortEtfOpen, setSortEtfOpen] = useState(null);
+  const [sortEtfClosed, setSortEtfClosed] = useState(null);
+  const [sortEtfBook, setSortEtfBook] = useState(null);
+  const [sortWatch, setSortWatch] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -431,12 +436,12 @@ export default function EtfExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>ETF</th><th style={th}>Peso</th><th style={th}>Rent.</th><th style={th}>Vs S&P 500</th><th style={th}>Vs QQQ</th>
-                  <th style={th}>Entrada</th><th style={th}>Actual</th><th style={th}>Aporta</th>
+                  <SortTh label="ETF" k="ticker" sort={sortEtfOpen} setSort={setSortEtfOpen} text /><SortTh label="Peso" k="weightNow" sort={sortEtfOpen} setSort={setSortEtfOpen} style={th} /><SortTh label="Rent." k="ret" sort={sortEtfOpen} setSort={setSortEtfOpen} style={th} /><SortTh label="Vs S&P 500" k="vsSpy" sort={sortEtfOpen} setSort={setSortEtfOpen} style={th} /><SortTh label="Vs QQQ" k="vsQqq" sort={sortEtfOpen} setSort={setSortEtfOpen} style={th} />
+                  <SortTh label="Entrada" k="entry_date" sort={sortEtfOpen} setSort={setSortEtfOpen} style={th} /><SortTh label="Actual" k="last" sort={sortEtfOpen} setSort={setSortEtfOpen} style={th} /><SortTh label="Aporta" k="contrib" sort={sortEtfOpen} setSort={setSortEtfOpen} style={th} />
                 </tr>
               </thead>
               <tbody>
-                {main.open.map((r) => (
+                {sortRows(main.open, sortEtfOpen).map((r) => (
                   <tr key={r.id}>
                     <td>
                       <span className="mono" style={{ fontWeight: 600 }}>{r.ticker}</span>{" "}
@@ -471,10 +476,10 @@ export default function EtfExperiment({ session }) {
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th>ETF</th><th>Fase</th><th style={th}>Entrada</th><th style={th}>Salida</th><th style={th}>Rent.</th><th style={th}>Vs S&P 500</th><th style={th}>Vs QQQ</th></tr>
+                <tr><SortTh label="ETF" k="ticker" sort={sortEtfClosed} setSort={setSortEtfClosed} text /><SortTh label="Fase" k="phase" sort={sortEtfClosed} setSort={setSortEtfClosed} text /><SortTh label="Entrada" k="entry_date" sort={sortEtfClosed} setSort={setSortEtfClosed} style={th} /><SortTh label="Salida" k="exit_date" sort={sortEtfClosed} setSort={setSortEtfClosed} style={th} /><SortTh label="Rent." k="ret" sort={sortEtfClosed} setSort={setSortEtfClosed} style={th} /><SortTh label="Vs S&P 500" k="vsSpy" sort={sortEtfClosed} setSort={setSortEtfClosed} style={th} /><SortTh label="Vs QQQ" k="vsQqq" sort={sortEtfClosed} setSort={setSortEtfClosed} style={th} /></tr>
               </thead>
               <tbody>
-                {main.closedRows.map((r) => (
+                {sortRows(main.closedRows, sortEtfClosed).map((r) => (
                   <Fragment key={r.id}>
                     <tr>
                       <td><span className="mono" style={{ fontWeight: 600 }}>{r.ticker}</span> <span style={{ color: "var(--muted)", fontSize: 13 }}>{r.name}</span></td>
@@ -506,9 +511,9 @@ export default function EtfExperiment({ session }) {
               </div>
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>ETF</th><th style={th}>Peso</th><th style={th}>Rent.</th><th style={th}>Entrada</th></tr></thead>
+                  <thead><tr><SortTh label="ETF" k="ticker" sort={sortEtfBook} setSort={setSortEtfBook} text /><SortTh label="Peso" k="weightNow" sort={sortEtfBook} setSort={setSortEtfBook} style={th} /><SortTh label="Rent." k="ret" sort={sortEtfBook} setSort={setSortEtfBook} style={th} /><SortTh label="Entrada" k="entry_date" sort={sortEtfBook} setSort={setSortEtfBook} style={th} /></tr></thead>
                   <tbody>
-                    {calc.books[b].open.map((r) => (
+                    {sortRows(calc.books[b].open, sortEtfBook).map((r) => (
                       <tr key={r.id}>
                         <td><span className="mono" style={{ fontWeight: 600 }}>{r.ticker}</span> <span style={{ color: "var(--muted)", fontSize: 13 }}>{r.name}</span></td>
                         <td style={td}>{fmtWeight(r.weightNow)}</td>
@@ -534,9 +539,9 @@ export default function EtfExperiment({ session }) {
           <div className="panel-head"><div className="panel-title">Descartes a vigilar (sin dinero dentro)</div></div>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>ETF</th><th style={th}>Desde</th><th style={th}>Rent.</th><th style={th}>Frente a</th><th style={th}>Rent.</th><th style={th}>Diferencia</th></tr></thead>
+              <thead><tr><SortTh label="ETF" k="ticker" sort={sortWatch} setSort={setSortWatch} text /><SortTh label="Desde" k="start_date" sort={sortWatch} setSort={setSortWatch} style={th} /><SortTh label="Rent." k="ret" sort={sortWatch} setSort={setSortWatch} style={th} /><SortTh label="Frente a" k="versus" sort={sortWatch} setSort={setSortWatch} text style={th} /><SortTh label="Rent." k="vsRet" sort={sortWatch} setSort={setSortWatch} style={th} /><SortTh label="Diferencia" k="diff" sort={sortWatch} setSort={setSortWatch} style={th} /></tr></thead>
               <tbody>
-                {watchRows.map((w) => (
+                {sortRows(watchRows, sortWatch).map((w) => (
                   <Fragment key={w.id}>
                     <tr>
                       <td><span className="mono" style={{ fontWeight: 600 }}>{w.ticker}</span> <span style={{ color: "var(--muted)", fontSize: 13 }}>{w.name}</span></td>

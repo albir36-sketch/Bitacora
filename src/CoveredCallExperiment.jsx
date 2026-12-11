@@ -5,6 +5,7 @@ import {
 } from "recharts";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { supabase } from "./supabaseClient";
+import { SortTh, sortRows } from "./tableSort";
 
 // Experimento de covered calls: cartera TEÓRICA de 100.000 $ en acciones compradas en paquetes de 100,
 // sobre las que se venden calls. Tres libros con las mismas acciones (solo acciones, call a delta fija
@@ -59,6 +60,14 @@ function divsBetween(dividends, ticker, from, to) {
 
 export default function CoveredCallExperiment({ session }) {
   const userId = session.user.id;
+  const [sortStocks, setSortStocks] = useState(null);
+  const [sortCalls, setSortCalls] = useState(null);
+  const sortCallsG = { delta: (r) => num(r.delta), expiry: (r) => r.expiry };
+  const [sortBooks, setSortBooks] = useState(null);
+  const [sortClosedCalls, setSortClosedCalls] = useState(null);
+  const [sortLots, setSortLots] = useState(null);
+  const [sortSignals, setSortSignals] = useState(null);
+  const sortSignalsG = { rsi: (r) => num(r.rsi), pct_vs_ma50: (r) => num(r.pct_vs_ma50), margin_pct: (r) => num(r.margin_pct), iv_percentile: (r) => num(r.iv_percentile) };
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -306,18 +315,18 @@ export default function CoveredCallExperiment({ session }) {
           <table>
             <thead>
               <tr>
-                <th>Empresa</th>
-                <th style={th}>Acciones</th>
-                <th style={th}>Entrada</th>
-                <th style={th}>Ahora</th>
-                <th style={th}>Resultado</th>
-                <th style={th}>%</th>
+                <SortTh label="Empresa" k="ticker" sort={sortStocks} setSort={setSortStocks} text />
+                <SortTh label="Acciones" k="qty" sort={sortStocks} setSort={setSortStocks} style={th} />
+                <SortTh label="Entrada" k="entry" sort={sortStocks} setSort={setSortStocks} style={th} />
+                <SortTh label="Ahora" k="now" sort={sortStocks} setSort={setSortStocks} style={th} />
+                <SortTh label="Resultado" k="pnl" sort={sortStocks} setSort={setSortStocks} style={th} />
+                <SortTh label="%" k="ret" sort={sortStocks} setSort={setSortStocks} style={th} />
                 <th style={th}>Call delta fija</th>
                 <th style={th}>Call reglas</th>
               </tr>
             </thead>
             <tbody>
-              {calc.stocks.map((p) => (
+              {sortRows(calc.stocks, sortStocks).map((p) => (
                 <tr key={p.id} style={p.closed ? { opacity: 0.6 } : undefined}>
                   <td><span className="mono" style={{ fontWeight: 600 }}>{p.ticker}</span> <span style={{ color: "var(--muted)", fontSize: 13 }}>{p.name}{p.closed ? ` · salió el ${fmtDate(p.exit_date)}` : ""}</span></td>
                   <td style={td}>{fmtNum(p.qty, 0)}</td>
@@ -350,19 +359,19 @@ export default function CoveredCallExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Call</th>
-                  <th>Estado</th>
-                  <th style={th}>Vence</th>
-                  <th style={th}>Prima</th>
-                  <th style={th}>Ahora</th>
-                  <th style={th}>Resultado</th>
-                  <th style={th}>Delta</th>
-                  <th style={th}>Prima / precio</th>
-                  <th style={th}>Hasta el strike</th>
+                  <SortTh label="Call" k="ticker" sort={sortCalls} setSort={setSortCalls} text />
+                  <SortTh label="Estado" k="book" sort={sortCalls} setSort={setSortCalls} text />
+                  <SortTh label="Vence" k="expiry" sort={sortCalls} setSort={setSortCalls} style={th} />
+                  <SortTh label="Prima" k="premium" sort={sortCalls} setSort={setSortCalls} style={th} />
+                  <SortTh label="Ahora" k="mark" sort={sortCalls} setSort={setSortCalls} style={th} />
+                  <SortTh label="Resultado" k="pnl" sort={sortCalls} setSort={setSortCalls} style={th} />
+                  <SortTh label="Delta" k="delta" sort={sortCalls} setSort={setSortCalls} style={th} />
+                  <SortTh label="Prima / precio" k="premiumPct" sort={sortCalls} setSort={setSortCalls} style={th} />
+                  <SortTh label="Hasta el strike" k="distance" sort={sortCalls} setSort={setSortCalls} style={th} />
                 </tr>
               </thead>
               <tbody>
-                {calc.open.filter((r) => r.book === book).map((r) => (
+                {sortRows(calc.open.filter((r) => r.book === book), sortCalls, sortCallsG).map((r) => (
                   <Fragment key={r.id}>
                     <tr onClick={() => toggle(r.id)} style={{ cursor: "pointer" }}>
                       <td>
@@ -420,19 +429,19 @@ export default function CoveredCallExperiment({ session }) {
           <table>
             <thead>
               <tr>
-                <th>Libro</th>
-                <th style={th}>Vendidas</th>
-                <th style={th}>Abiertas</th>
-                <th style={th}>Primas cobradas</th>
-                <th style={th}>Cerradas</th>
-                <th style={th}>Acierto</th>
-                <th style={th}>Acabaron dentro de dinero</th>
-                <th style={th}>Neto cerradas</th>
-                <th style={th}>Abiertas ahora</th>
+                <SortTh label="Libro" k="label" sort={sortBooks} setSort={setSortBooks} text />
+                <SortTh label="Vendidas" k="sold" sort={sortBooks} setSort={setSortBooks} style={th} />
+                <SortTh label="Abiertas" k="openCount" sort={sortBooks} setSort={setSortBooks} style={th} />
+                <SortTh label="Primas cobradas" k="collected" sort={sortBooks} setSort={setSortBooks} style={th} />
+                <SortTh label="Cerradas" k="closedCount" sort={sortBooks} setSort={setSortBooks} style={th} />
+                <SortTh label="Acierto" k="winRate" sort={sortBooks} setSort={setSortBooks} style={th} />
+                <SortTh label="Acabaron dentro de dinero" k="itm" sort={sortBooks} setSort={setSortBooks} style={th} />
+                <SortTh label="Neto cerradas" k="net" sort={sortBooks} setSort={setSortBooks} style={th} />
+                <SortTh label="Abiertas ahora" k="openPnl" sort={sortBooks} setSort={setSortBooks} style={th} />
               </tr>
             </thead>
             <tbody>
-              {calc.bookStats.map((s) => (
+              {sortRows(calc.bookStats, sortBooks).map((s) => (
                 <tr key={s.key}>
                   <td>{s.label}</td>
                   <td style={td}>{s.sold}</td>
@@ -460,16 +469,16 @@ export default function CoveredCallExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Call</th>
-                  <th>Libro</th>
-                  <th style={th}>Venta</th>
-                  <th style={th}>Recompra</th>
-                  <th style={th}>Acción al cerrar</th>
-                  <th style={th}>Resultado</th>
+                  <SortTh label="Call" k="ticker" sort={sortClosedCalls} setSort={setSortClosedCalls} text />
+                  <SortTh label="Libro" k="book" sort={sortClosedCalls} setSort={setSortClosedCalls} text />
+                  <SortTh label="Venta" k="entry_date" sort={sortClosedCalls} setSort={setSortClosedCalls} style={th} />
+                  <SortTh label="Recompra" k="exit_date" sort={sortClosedCalls} setSort={setSortClosedCalls} style={th} />
+                  <SortTh label="Acción al cerrar" k="under" sort={sortClosedCalls} setSort={setSortClosedCalls} style={th} />
+                  <SortTh label="Resultado" k="pnl" sort={sortClosedCalls} setSort={setSortClosedCalls} style={th} />
                 </tr>
               </thead>
               <tbody>
-                {calc.closedRows.map((r) => (
+                {sortRows(calc.closedRows, sortClosedCalls).map((r) => (
                   <tr key={r.id}>
                     <td><span className="mono" style={{ fontWeight: 600 }}>{callName(r)}</span>{r.contracts > 1 ? <span style={{ color: "var(--muted)", fontSize: 13 }}> ×{r.contracts}</span> : null}</td>
                     <td>{BOOK_LABEL[r.book]}{r.book === "real" && r.operated !== true ? " · no operada" : ""}</td>
@@ -492,16 +501,16 @@ export default function CoveredCallExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Lote</th>
-                  <th style={th}>Acciones</th>
-                  <th style={th}>Al empezar</th>
-                  <th style={th}>Ahora</th>
-                  <th style={th}>Desde el inicio</th>
+                  <SortTh label="Lote" k="ticker" sort={sortLots} setSort={setSortLots} text />
+                  <SortTh label="Acciones" k="qty" sort={sortLots} setSort={setSortLots} style={th} />
+                  <SortTh label="Al empezar" k="entry" sort={sortLots} setSort={setSortLots} style={th} />
+                  <SortTh label="Ahora" k="now" sort={sortLots} setSort={setSortLots} style={th} />
+                  <SortTh label="Desde el inicio" k="ret" sort={sortLots} setSort={setSortLots} style={th} />
                   <th style={th}>Call abierta</th>
                 </tr>
               </thead>
               <tbody>
-                {calc.lots.map((p) => (
+                {sortRows(calc.lots, sortLots).map((p) => (
                   <Fragment key={p.id}>
                     <tr onClick={() => toggle(p.id)} style={{ cursor: "pointer" }}>
                       <td>
@@ -542,18 +551,18 @@ export default function CoveredCallExperiment({ session }) {
             <table>
               <thead>
                 <tr>
-                  <th>Empresa</th>
-                  <th style={th}>Fecha</th>
-                  <th style={th}>Técnico</th>
-                  <th style={th}>RSI</th>
-                  <th style={th}>Sobre media 50</th>
-                  <th style={th}>Margen</th>
-                  <th style={th}>Percentil volatilidad</th>
-                  <th>Decisión</th>
+                  <SortTh label="Empresa" k="ticker" sort={sortSignals} setSort={setSortSignals} text />
+                  <SortTh label="Fecha" k="date" sort={sortSignals} setSort={setSortSignals} style={th} />
+                  <SortTh label="Técnico" k="tech_state" sort={sortSignals} setSort={setSortSignals} text style={th} />
+                  <SortTh label="RSI" k="rsi" sort={sortSignals} setSort={setSortSignals} style={th} />
+                  <SortTh label="Sobre media 50" k="pct_vs_ma50" sort={sortSignals} setSort={setSortSignals} style={th} />
+                  <SortTh label="Margen" k="margin_pct" sort={sortSignals} setSort={setSortSignals} style={th} />
+                  <SortTh label="Percentil volatilidad" k="iv_percentile" sort={sortSignals} setSort={setSortSignals} style={th} />
+                  <SortTh label="Decisión" k="decision" sort={sortSignals} setSort={setSortSignals} text />
                 </tr>
               </thead>
               <tbody>
-                {signals.map((s) => {
+                {sortRows(signals, sortSignals, sortSignalsG).map((s) => {
                   const rsi = num(s.rsi);
                   return (
                     <Fragment key={s.id}>
