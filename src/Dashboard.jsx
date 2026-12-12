@@ -3,7 +3,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
-import { Plus, X, Trash2, CheckCircle2, RotateCcw, LogOut, LayoutDashboard, Briefcase, Wallet, ListOrdered, Menu, Percent, TrendingUp, Search, Settings, Upload, AlertTriangle, RefreshCw, FlaskConical, Layers, PieChart, Shield, Timer, CalendarRange, Rocket, Target, ChevronDown, ChevronRight } from "lucide-react";
+import { Plus, X, Trash2, CheckCircle2, RotateCcw, LogOut, LayoutDashboard, Briefcase, Wallet, ListOrdered, Menu, Percent, TrendingUp, Search, Settings, Upload, AlertTriangle, RefreshCw, FlaskConical, Layers, PieChart, Shield, Timer, CalendarRange, Rocket, Target, ChevronDown, ChevronRight, Coins } from "lucide-react";
 import Analysis from "./Analysis";
 import Experiment from "./Experiment";
 import { parseIbkrStatement, planOptionImport } from "./ibkrImport";
@@ -360,6 +360,8 @@ export default function Dashboard({ session }) {
   const [dividends, setDividends] = useState([]);
   const [showAddDividend, setShowAddDividend] = useState(false);
   const [snapshots, setSnapshots] = useState([]);
+  const [sortDivY, setSortDivY] = useState({ key: "year", dir: "desc" });
+  const [sortDivT, setSortDivT] = useState({ key: "total", dir: "desc" });
   const [sortAdj, setSortAdj] = useState({ key: "ticker", dir: "asc" }); // orden de la tabla de precio medio ajustado
   const [sortPos, setSortPos] = useState({ key: "ticker", dir: "asc" }); // orden del portafolio
   const [showAddSnapshot, setShowAddSnapshot] = useState(false);
@@ -907,6 +909,23 @@ export default function Dashboard({ session }) {
   const optionUnrealized = openOptions.reduce((s, t) => s + fx(unrealizedOptionPnL(t, markPrices) || 0, t.currency), 0);
 
   const dividendsTotal = dividends.reduce((s, d) => s + fx(d.amount, d.currency), 0);
+
+  // ---------- dividendos: detalle, resumen por año y por empresa ----------
+  const { divDetail, divByYear, divByTicker } = useMemo(() => {
+    const sharesAt = (ticker, date) => stockTrades.reduce((n, t) => (t.ticker === ticker && t.date <= date ? n + (t.action === "buy" ? t.qty : -t.qty) : n), 0);
+    const detail = [...dividends].sort((a, b) => new Date(b.date) - new Date(a.date)).map((d) => ({ ...d, sh: Math.round(sharesAt(d.ticker, d.date) * 10000) / 10000 }));
+    const y = {}, tk = {};
+    dividends.forEach((d) => {
+      const cur = d.currency || "USD";
+      const yr = String(d.date).slice(0, 4);
+      const a = y[yr + cur] || (y[yr + cur] = { year: yr, currency: cur, count: 0, total: 0 });
+      a.count += 1; a.total += d.amount;
+      const b = tk[d.ticker + cur] || (tk[d.ticker + cur] = { ticker: d.ticker, currency: cur, count: 0, total: 0, last: "" });
+      b.count += 1; b.total += d.amount; if (d.date > b.last) b.last = d.date;
+    });
+    return { divDetail: detail, divByYear: Object.values(y), divByTicker: Object.values(tk).map((r) => ({ ...r, avg: r.total / r.count })) };
+  }, [dividends, stockTrades]);
+
   const realizedTotal = stockRealized + optionRealized + dividendsTotal;
   const unrealizedTotal = stockUnrealized + optionUnrealized;
   const totalPnL = realizedTotal + unrealizedTotal;
@@ -1450,6 +1469,7 @@ export default function Dashboard({ session }) {
             { id: "byticker", label: "Por Ticker", icon: Percent },
             { id: "gains", label: "Plusvalías", icon: TrendingUp },
             { id: "cash", label: "Cuenta de efectivo", icon: Wallet },
+            { id: "dividends", label: "Dividendos", icon: Coins },
             { id: "trades", label: "Trades", icon: ListOrdered },
             { id: "analysis", label: "Análisis", icon: Search },
             { id: "experiment", label: "Experimento", icon: FlaskConical },
@@ -1690,6 +1710,60 @@ export default function Dashboard({ session }) {
             )}
           </div>
 
+        </>
+        )}
+
+        {view === "dividends" && (
+        <>
+        <div className="panel">
+          <div className="panel-head"><div className="panel-title">Dividendos por año</div></div>
+          {dividends.length === 0 ? <div className="empty">Sin dividendos registrados aún</div> : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr>
+                  <SortTh label="Año" k="year" sort={sortDivY} setSort={setSortDivY} /><SortTh label="Divisa" k="currency" sort={sortDivY} setSort={setSortDivY} /><SortTh label="Cobros" k="count" sort={sortDivY} setSort={setSortDivY} /><SortTh label="Total" k="total" sort={sortDivY} setSort={setSortDivY} />
+                </tr></thead>
+                <tbody>
+                  {sortRows(divByYear, sortDivY, (r, k) => r[k]).map((r) => (
+                    <tr key={r.year + r.currency}>
+                      <td className="mono">{r.year}</td>
+                      <td className="mono" style={{ fontSize: 12, color: "var(--muted)" }}>{r.currency}</td>
+                      <td className="mono">{r.count}</td>
+                      <td className="mono" style={{ color: "var(--gain)" }}>{fmtCur(r.total, r.currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        <div className="panel">
+          <div className="panel-head"><div className="panel-title">Dividendos por empresa</div></div>
+          {dividends.length === 0 ? <div className="empty">Sin dividendos registrados aún</div> : (
+            <div className="table-wrap">
+              <table>
+                <thead><tr>
+                  <SortTh label="Ticker" k="ticker" sort={sortDivT} setSort={setSortDivT} /><SortTh label="Divisa" k="currency" sort={sortDivT} setSort={setSortDivT} /><SortTh label="Cobros" k="count" sort={sortDivT} setSort={setSortDivT} /><SortTh label="Total" k="total" sort={sortDivT} setSort={setSortDivT} /><SortTh label="Media por cobro" k="avg" sort={sortDivT} setSort={setSortDivT} /><SortTh label="Último" k="last" sort={sortDivT} setSort={setSortDivT} />
+                </tr></thead>
+                <tbody>
+                  {sortRows(divByTicker, sortDivT, (r, k) => r[k]).map((r) => (
+                    <tr key={r.ticker + r.currency}>
+                      <td style={{ fontWeight: 500 }}>{r.ticker}</td>
+                      <td className="mono" style={{ fontSize: 12, color: "var(--muted)" }}>{r.currency}</td>
+                      <td className="mono">{r.count}</td>
+                      <td className="mono" style={{ color: "var(--gain)" }}>{fmtCur(r.total, r.currency)}</td>
+                      <td className="mono">{fmtCur(r.avg, r.currency)}</td>
+                      <td className="mono" style={{ fontSize: 12 }}>{r.last}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <div className="card-sub" style={{ marginTop: 10 }}>Importes brutos, en la divisa en que se cobraron. «Por acción» es aproximado: divide el cobro entre las acciones que tenías en esa fecha según tus compras y ventas registradas.</div>
+        </div>
+
         <div className="panel">
           <div className="panel-head">
             <div className="panel-title">Dividendos</div>
@@ -1703,14 +1777,16 @@ export default function Dashboard({ session }) {
           {dividends.length === 0 ? <div className="empty">Sin dividendos registrados aún</div> : (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Fecha</th><th>Ticker</th><th>Divisa</th><th>Monto</th><th>Notas</th><th></th></tr></thead>
+                <thead><tr><th>Fecha</th><th>Ticker</th><th>Divisa</th><th>Monto</th><th>Acciones</th><th>Por acción (aprox.)</th><th>Notas</th><th></th></tr></thead>
                 <tbody>
-                  {[...dividends].sort((a, b) => new Date(b.date) - new Date(a.date)).map((d) => (
+                  {divDetail.map((d) => (
                     <tr key={d.id}>
                       <td className="mono" style={{ fontSize: 12 }}>{d.date}</td>
                       <td style={{ fontWeight: 500 }}>{d.ticker}</td>
                       <td className="mono" style={{ fontSize: 12, color: "var(--muted)" }}>{d.currency || "USD"}</td>
                       <td className="mono" style={{ color: "var(--gain)" }}>{fmtCur(d.amount, d.currency)}</td>
+                      <td className="mono" style={{ fontSize: 12 }}>{d.sh > 0 ? d.sh : "—"}</td>
+                      <td className="mono" style={{ fontSize: 12 }}>{d.sh > 0 ? fmtCur(d.amount / d.sh, d.currency) : "—"}</td>
                       <td style={{ fontSize: 13, color: "var(--muted)" }}>{d.notes || "—"}</td>
                       <td><button className="icon-btn" style={{ color: "var(--loss)" }} onClick={() => deleteDividend(d.id)}><Trash2 size={15} /></button></td>
                     </tr>
@@ -1722,6 +1798,7 @@ export default function Dashboard({ session }) {
         </div>
         </>
         )}
+
 
         {view === "gains" && (
         <>
