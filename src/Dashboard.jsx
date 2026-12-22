@@ -2385,7 +2385,7 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                 <tr>
                   <td colSpan={10} style={{ background: "var(--surface2, rgba(255,255,255,0.03))", padding: "8px 14px" }}>
                     <table style={{ width: "auto", minWidth: 460 }}>
-                      <thead><tr><th>Operación</th><th>Tipo</th><th>Strike</th><th>Vence</th><th>Precio entrada</th><th>Precio cierre</th><th>Resultado</th></tr></thead>
+                      <thead><tr><th>Operación</th><th>Tipo</th><th>Strike</th><th>Vence</th><th>Precio entrada</th><th>Precio cierre</th><th>Comisión (aprox.)</th><th>Resultado</th></tr></thead>
                       <tbody>
                         {[...(t.legs || [])].sort((a, b) => (a.optionType === b.optionType ? 0 : a.optionType === "call" ? -1 : 1) || b.strike - a.strike || String(legExpiration(t, b)).localeCompare(String(legExpiration(t, a)))).map((l, i) => {
                           const sell = l.action === "sell";
@@ -2399,6 +2399,7 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                               <td className="mono" style={{ fontSize: 12 }}>{legExpiration(t, l) || "—"}</td>
                               <td className="mono">{fmtCur(l.price, t.currency)}</td>
                               <td className="mono">{closed ? fmtCur(l.closePrice, t.currency) : "—"}</td>
+                              <td className="mono" style={{ color: "var(--muted)" }}>{totalCommission > 0 && (t.legs || []).length ? `≈ ${fmtCur(totalCommission / t.legs.length, t.currency)}` : "—"}</td>
                               <td className="mono" style={{ color: legPnl == null ? "var(--muted)" : legPnl >= 0 ? "var(--gain)" : "var(--loss)" }}>{legPnl == null ? "—" : fmtCur(legPnl, t.currency)}</td>
                             </tr>
                           );
@@ -2406,7 +2407,7 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                       </tbody>
                     </table>
                     <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 6 }}>
-                      Precios por acción (cada contrato = 100) · {t.qty} contrato{t.qty === 1 ? "" : "s"}
+                      Precios por acción (cada contrato = 100) · comisión total {totalCommission > 0 ? fmtCur(totalCommission, t.currency) : "—"} (entrada {fmtCur(t.commission || 0, t.currency)}, cierre {fmtCur(t.closeCommission || 0, t.currency)}) · {t.qty} contrato{t.qty === 1 ? "" : "s"}
                       {t.closeDate ? ` · cerrada el ${t.closeDate}` : ""}
                       {t.notes ? ` · ${t.notes}` : ""}
                     </div>
