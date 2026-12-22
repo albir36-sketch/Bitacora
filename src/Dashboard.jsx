@@ -2319,6 +2319,7 @@ function TickerHistory({ row, trades, dividends, countedById, sellPnlById, lotRe
 }
 
 function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingByTradeId, onDelete, onClose, onReopen, ascending }) {
+  const [openId, setOpenId] = useState(null); // trade desplegado para ver sus patas
   if (trades.length === 0) return <div className="empty">No hay trades en esta vista</div>;
   const sorted = [...trades].sort((a, b) => ascending ? new Date(a.date) - new Date(b.date) : new Date(b.date) - new Date(a.date));
   const todayStr = localDateStr(new Date());
@@ -2343,9 +2344,11 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
               ? ((t.status === "closed" || t.status === "assigned") ? optionPnL(t, tradesById) : t.status === "rolled" ? 0 : unrealizedOptionPnL(t, markPrices))
               : (t.action === "sell" ? (sellPnlById[t.id] ?? 0) : (sellPnlById[t.id] ?? null));
             const totalCommission = (t.commission || 0) + (t.closeCommission || 0);
+            const showLegs = isOption && openId === t.id;
             return (
-              <tr key={t.id}>
-                <td className="mono" style={{ fontSize: 12 }}>{t.date}</td>
+              <Fragment key={t.id}>
+              <tr onClick={isOption ? () => setOpenId(showLegs ? null : t.id) : undefined} style={isOption ? { cursor: "pointer" } : undefined} title={isOption ? "Pulsa para ver los strikes y precios" : undefined}>
+                <td className="mono" style={{ fontSize: 12 }}>{isOption && <span style={{ color: "var(--muted)", marginRight: 4 }}>{showLegs ? "▾" : "▸"}</span>}{t.date}</td>
                 <td style={{ fontWeight: 500 }}>{t.ticker}</td>
                 <td className="mono" style={{ fontSize: 12, color: "var(--muted)" }}>{t.currency || "USD"}</td>
                 <td style={{ fontSize: 13 }}>
@@ -2370,7 +2373,7 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                   </span>
                 </td>
                 <td className="mono" style={{ color: pnl == null ? "var(--muted)" : pnl >= 0 ? "var(--gain)" : "var(--loss)" }}>{pnl == null ? "—" : fmtCur(pnl, t.currency)}</td>
-                <td>
+                <td onClick={(e) => e.stopPropagation()}>
                   <div style={{ display: "flex", gap: 6 }}>
                     {isOption && isOpen && <button className="icon-btn" style={{ color: "var(--gain)" }} title="Cerrar / Asignar / Roll" onClick={() => onClose(t)}><CheckCircle2 size={15} /></button>}
                     {isOption && t.status === "closed" && <button className="icon-btn" style={{ color: "var(--muted)" }} title="Reabrir" onClick={() => onReopen(t.id)}><RotateCcw size={15} /></button>}
@@ -2378,6 +2381,39 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                   </div>
                 </td>
               </tr>
+              {showLegs && (
+                <tr>
+                  <td colSpan={10} style={{ background: "var(--surface2, rgba(255,255,255,0.03))", padding: "8px 14px" }}>
+                    <table style={{ width: "auto", minWidth: 460 }}>
+                      <thead><tr><th>Operación</th><th>Tipo</th><th>Strike</th><th>Vence</th><th>Precio entrada</th><th>Precio cierre</th><th>Resultado</th></tr></thead>
+                      <tbody>
+                        {(t.legs || []).map((l, i) => {
+                          const sell = l.action === "sell";
+                          const closed = l.closePrice != null;
+                          const legPnl = closed ? (sell ? l.price - l.closePrice : l.closePrice - l.price) * t.qty * 100 : null;
+                          return (
+                            <tr key={i}>
+                              <td style={{ color: sell ? "var(--loss)" : "var(--gain)" }}>{sell ? "Vendida" : "Comprada"}</td>
+                              <td>{l.optionType === "put" ? "Put" : "Call"}</td>
+                              <td className="mono">{l.strike}</td>
+                              <td className="mono" style={{ fontSize: 12 }}>{legExpiration(t, l) || "—"}</td>
+                              <td className="mono">{fmtCur(l.price, t.currency)}</td>
+                              <td className="mono">{closed ? fmtCur(l.closePrice, t.currency) : "—"}</td>
+                              <td className="mono" style={{ color: legPnl == null ? "var(--muted)" : legPnl >= 0 ? "var(--gain)" : "var(--loss)" }}>{legPnl == null ? "—" : fmtCur(legPnl, t.currency)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 6 }}>
+                      Precios por acción (cada contrato = 100) · {t.qty} contrato{t.qty === 1 ? "" : "s"}
+                      {t.closeDate ? ` · cerrada el ${t.closeDate}` : ""}
+                      {t.notes ? ` · ${t.notes}` : ""}
+                    </div>
+                  </td>
+                </tr>
+              )}
+              </Fragment>
             );
           })}
         </tbody>
