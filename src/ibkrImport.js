@@ -144,7 +144,10 @@ const PRICE_TOL = 0.015;
 const dayDiff = (a, b) => Math.abs((new Date(a + "T00:00:00Z") - new Date(b + "T00:00:00Z")) / 86400000);
 const addDays = (d, n) => { const x = new Date(d + "T00:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 const fmt = (n) => (Math.round(n * 10000) / 10000).toString();
-const legKey = (ticker, expiration, strike, optionType) => `${ticker}|${expiration}|${strike}|${optionType}`;
+// SPXW/NDXP/RUTW son los semanales del mismo índice: en la bitácora se suelen apuntar como SPX/NDX/RUT
+const CANON = { SPXW: "SPX", NDXP: "NDX", RUTW: "RUT" };
+const canon = (tk) => CANON[tk] || tk;
+const legKey = (ticker, expiration, strike, optionType) => `${canon(ticker)}|${expiration}|${strike}|${optionType}`;
 const tradeLegKey = (t, l) => legKey(t.ticker, l.expiration || t.expiration, l.strike, l.optionType);
 const fillKey = (f) => legKey(f.ticker, f.expiration, f.strike, f.optionType);
 const contractLabel = (f) => `${f.ticker} ${f.expiration} ${f.strike}${f.optionType === "call" ? "C" : "P"}`;
@@ -230,7 +233,7 @@ export function planOptionImport(rawFills, existingTrades, cashSettlements = [])
     const keys = multisetKey(legFills.map(fillKey));
     let similar = null;
     for (const t of book) {
-      if (!t._ext || t.ticker !== batch[0].ticker || t.legs.length !== legFills.length) continue;
+      if (!t._ext || canon(t.ticker) !== canon(batch[0].ticker) || t.legs.length !== legFills.length) continue;
       if (multisetKey(t.legs.map((l) => tradeLegKey(t, l))) !== keys) continue;
       if (dayDiff(t.date, batch[0].date) > 1 || Math.abs(t.qty - qty) > 0.0001) continue;
       const sameSides = batch.every((f) => t.legs.filter((l) => tradeLegKey(t, l) === fillKey(f)).every((l) => l.action === (f.qty < 0 ? "sell" : "buy")));
@@ -248,7 +251,7 @@ export function planOptionImport(rawFills, existingTrades, cashSettlements = [])
     const isExpiry = f.codes.includes("Ep");
     const isAssign = f.codes.includes("A") || f.codes.includes("Ex");
     for (const t of book) {
-      if (!t._ext || t.ticker !== f.ticker || t.status === "open" || !t.closeDate) continue;
+      if (!t._ext || canon(t.ticker) !== canon(f.ticker) || t.status === "open" || !t.closeDate) continue;
       const ratio = need / t.qty;
       if (!Number.isInteger(ratio) || ratio < 1) continue;
       const inWindow = t.legs.length === 1 ? dayDiff(t.closeDate, f.date) <= 1 : f.date >= addDays(t.date, -1) && f.date <= addDays(t.closeDate, 1);
@@ -269,7 +272,7 @@ export function planOptionImport(rawFills, existingTrades, cashSettlements = [])
   function openLegCandidates(f) {
     const needAction = f.qty > 0 ? "sell" : "buy"; // comprar cierra una corta; vender cierra una larga
     return book
-      .filter((t) => t.status === "open" && t.ticker === f.ticker && t.date <= f.date
+      .filter((t) => t.status === "open" && canon(t.ticker) === canon(f.ticker) && t.date <= f.date
         && t.legs.some((l, i) => tradeLegKey(t, l) === fillKey(f) && l.action === needAction && !(t._pend && t._pend[i])))
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   }
@@ -301,7 +304,7 @@ export function planOptionImport(rawFills, existingTrades, cashSettlements = [])
     // misma operación ejecutada en varias órdenes y apuntada en la bitácora como una sola de más contratos
     {
       const keys = multisetKey(ex.legFills.map(fillKey));
-      const agg = book.find((t) => t._ext && t.ticker === f0.ticker && t.legs.length === ex.legFills.length
+      const agg = book.find((t) => t._ext && canon(t.ticker) === canon(f0.ticker) && t.legs.length === ex.legFills.length
         && multisetKey(t.legs.map((l) => tradeLegKey(t, l))) === keys && dayDiff(t.date, f0.date) <= 1
         && t.qty > ex.qty && (t._covered || 0) + ex.qty <= t.qty + 0.0001
         && batch.every((f) => t.legs.filter((l) => tradeLegKey(t, l) === fillKey(f)).every((l) => l.action === (f.qty < 0 ? "sell" : "buy") && Math.abs(l.price - f.price) <= 0.06)));
