@@ -672,7 +672,7 @@ export default function Dashboard({ session }) {
         } else if (op.kind === "roll") {
           const oldId = resolveRef(op.ref);
           if (!oldId) throw new Error("depende de una apertura que no se ha importado");
-          const closedLegs = [{ ...op.oldLegsBefore[0], closePrice: op.closePrice }];
+          const closedLegs = [{ ...op.oldLegsBefore[0], closePrice: op.closePrice, ...(op.closeCommission > 0 ? { closeCommission: op.closeCommission } : {}) }];
           const { error: e1 } = await supabase.from("trades").update({ status: "rolled", close_date: op.date, legs: closedLegs, close_commission: op.closeCommission || 0 }).eq("id", oldId);
           if (e1) throw e1;
           const nt = op.newTrade;
@@ -2385,7 +2385,7 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                 <tr>
                   <td colSpan={10} style={{ background: "var(--surface2, rgba(255,255,255,0.03))", padding: "8px 14px" }}>
                     <table style={{ width: "auto", minWidth: 460 }}>
-                      <thead><tr><th>Operación</th><th>Tipo</th><th>Strike</th><th>Vence</th><th>Precio entrada</th><th>Precio cierre</th><th>Comisión (aprox.)</th><th>Resultado</th></tr></thead>
+                      <thead><tr><th>Operación</th><th>Tipo</th><th>Strike</th><th>Vence</th><th>Precio entrada</th><th>Precio cierre</th><th>Comisión</th><th>Resultado</th></tr></thead>
                       <tbody>
                         {[...(t.legs || [])].sort((a, b) => (a.optionType === b.optionType ? 0 : a.optionType === "call" ? -1 : 1) || b.strike - a.strike || String(legExpiration(t, b)).localeCompare(String(legExpiration(t, a)))).map((l, i) => {
                           const sell = l.action === "sell";
@@ -2399,7 +2399,11 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                               <td className="mono" style={{ fontSize: 12 }}>{legExpiration(t, l) || "—"}</td>
                               <td className="mono">{fmtCur(l.price, t.currency)}</td>
                               <td className="mono">{closed ? fmtCur(l.closePrice, t.currency) : "—"}</td>
-                              <td className="mono" style={{ color: "var(--muted)" }}>{totalCommission > 0 && (t.legs || []).length ? `≈ ${fmtCur(totalCommission / t.legs.length, t.currency)}` : "—"}</td>
+                              <td className="mono" style={{ color: "var(--muted)" }}>{(() => {
+                                const exact = (t.legs || []).some((x) => x.commission != null || x.closeCommission != null);
+                                if (exact) { const c = (l.commission || 0) + (l.closeCommission || 0); return c > 0 ? fmtCur(c, t.currency) : "—"; }
+                                return totalCommission > 0 && (t.legs || []).length ? `≈ ${fmtCur(totalCommission / t.legs.length, t.currency)}` : "—";
+                              })()}</td>
                               <td className="mono" style={{ color: legPnl == null ? "var(--muted)" : legPnl >= 0 ? "var(--gain)" : "var(--loss)" }}>{legPnl == null ? "—" : fmtCur(legPnl, t.currency)}</td>
                             </tr>
                           );
@@ -2407,7 +2411,7 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                       </tbody>
                     </table>
                     <div style={{ fontSize: 11, color: "var(--muted)", marginTop: 6 }}>
-                      Precios por acción (cada contrato = 100) · comisión total {totalCommission > 0 ? fmtCur(totalCommission, t.currency) : "—"} (entrada {fmtCur(t.commission || 0, t.currency)}, cierre {fmtCur(t.closeCommission || 0, t.currency)}) · {t.qty} contrato{t.qty === 1 ? "" : "s"}
+                      Precios por acción (cada contrato = 100) · la comisión por pata es exacta en lo importado desde IBKR y un reparto a partes iguales en el resto · comisión total {totalCommission > 0 ? fmtCur(totalCommission, t.currency) : "—"} (entrada {fmtCur(t.commission || 0, t.currency)}, cierre {fmtCur(t.closeCommission || 0, t.currency)}) · {t.qty} contrato{t.qty === 1 ? "" : "s"}
                       {t.closeDate ? ` · cerrada el ${t.closeDate}` : ""}
                       {t.notes ? ` · ${t.notes}` : ""}
                     </div>

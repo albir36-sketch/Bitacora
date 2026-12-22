@@ -318,6 +318,8 @@ export function planOptionImport(rawFills, existingTrades, cashSettlements = [])
     const legs = ex.legFills.map((f) => ({
       action: f.qty < 0 ? "sell" : "buy", optionType: f.optionType, strike: f.strike, price: Math.round(f.price * 10000) / 10000, closePrice: null,
       ...(multiExp ? { expiration: f.expiration } : {}),
+      // comisión real de IBKR de esta pata (la ejecución se reparte entre las patas que representa)
+      commission: Math.round((f.commission / ex.legFills.filter((x) => x === f).length) * 10000) / 10000,
     }));
     const t = {
       id: `tmp${tempSeq++}`, type: "option", ticker: f0.ticker, date: f0.date, qty: ex.qty, legs, status: "open",
@@ -339,7 +341,7 @@ export function planOptionImport(rawFills, existingTrades, cashSettlements = [])
       if (done < count && tradeLegKey(t, l) === fillKey(f) && l.action === needAction && !t._pend[i]) {
         const isExpiry = f.codes.includes("Ep");
         const sp = settledPriceOf(f);
-        t._pend[i] = { price: sp != null ? sp : isExpiry || f.codes.includes("A") || f.codes.includes("Ex") ? 0 : Math.round(f.price * 10000) / 10000 };
+        t._pend[i] = { price: sp != null ? sp : isExpiry || f.codes.includes("A") || f.codes.includes("Ex") ? 0 : Math.round(f.price * 10000) / 10000, comm: (f.commission * t.qty) / Math.abs(f.qty) || 0 };
         if (sp == null && (f.codes.includes("A") || f.codes.includes("Ex"))) {
           t._pendMeta.assigned = t._pendMeta.assigned || [];
           t._pendMeta.assigned.push({ date: f.date, leg: { ...l } });
@@ -377,7 +379,7 @@ export function planOptionImport(rawFills, existingTrades, cashSettlements = [])
       } else {
         // spread con una pata asignada/ejercida: como en la bitácora (p.ej. PDD), la pata asignada queda a 0,
         // se crea la compra/venta de acciones al strike el día de la asignación y la otra pata se cierra a su precio.
-        t.legs.forEach((l, i) => { l.closePrice = t._pend[i].price; });
+        t.legs.forEach((l, i) => { l.closePrice = t._pend[i].price; if (t._pend[i].comm > 0) l.closeCommission = Math.round(t._pend[i].comm * 10000) / 10000; });
         const cc = Math.round(meta.commission * 10000) / 10000;
         t.status = "assigned";
         t.closeDate = meta.lastDate;
@@ -391,7 +393,7 @@ export function planOptionImport(rawFills, existingTrades, cashSettlements = [])
           reason: "Spread con pata asignada: se crearán las acciones al strike y la otra pata se cierra a su precio." });
       }
     } else {
-      t.legs.forEach((l, i) => { l.closePrice = t._pend[i].price; });
+      t.legs.forEach((l, i) => { l.closePrice = t._pend[i].price; if (t._pend[i].comm > 0) l.closeCommission = Math.round(t._pend[i].comm * 10000) / 10000; });
       const cc = meta.expiryOnly ? 0 : Math.round(meta.commission * 10000) / 10000;
       t.status = "closed";
       t.closeDate = meta.lastDate;
