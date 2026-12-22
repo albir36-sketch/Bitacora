@@ -2387,7 +2387,7 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                     <table style={{ width: "auto", minWidth: 460 }}>
                       <thead><tr><th>Operación</th><th>Tipo</th><th>Strike</th><th>Vence</th><th>Precio entrada</th><th>Precio cierre</th><th>Resultado</th></tr></thead>
                       <tbody>
-                        {(t.legs || []).map((l, i) => {
+                        {[...(t.legs || [])].sort((a, b) => (a.optionType === b.optionType ? 0 : a.optionType === "call" ? -1 : 1) || b.strike - a.strike || String(legExpiration(t, b)).localeCompare(String(legExpiration(t, a)))).map((l, i) => {
                           const sell = l.action === "sell";
                           const closed = l.closePrice != null;
                           const legPnl = closed ? (sell ? l.price - l.closePrice : l.closePrice - l.price) * t.qty * 100 : null;
