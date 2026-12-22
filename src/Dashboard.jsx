@@ -1071,7 +1071,9 @@ export default function Dashboard({ session }) {
       const costBasis = p.avgCost * p.shares;
       const pctRecovered = costBasis > 0 ? (totalIncome / costBasis) * 100 : null;
       const totalReturnPct = costBasis > 0 ? (((curPrice - p.avgCost) * p.shares + totalIncome) / costBasis) * 100 : null;
-      return { ticker: p.ticker, shares: p.shares, avgCost: p.avgCost, curPrice, optIncome, divIncome, totalIncome, adjustedAvg, pctRecovered, totalReturnPct, currency: p.currency };
+      const latentPnl = (curPrice - p.avgCost) * p.shares; // solo la acción (lo que compensaría fiscalmente al vender)
+      const totalReturnAmt = latentPnl + totalIncome;
+      return { ticker: p.ticker, shares: p.shares, avgCost: p.avgCost, curPrice, optIncome, divIncome, totalIncome, adjustedAvg, pctRecovered, totalReturnPct, latentPnl, totalReturnAmt, currency: p.currency };
     }).sort((a, b) => (b.totalReturnPct ?? -Infinity) - (a.totalReturnPct ?? -Infinity));
     return { rows, countedById };
   }, [openPositions, openOptions, assignedOptions, closedOptions, stockTrades, tradesById, dividends, prices, lotRemainingByTradeId]);
@@ -1924,7 +1926,7 @@ export default function Dashboard({ session }) {
                 <thead>
                   <tr>
                     <SortTh label="Ticker" k="ticker" sort={sortAdj} setSort={setSortAdj} /><SortTh label="Divisa" k="currency" sort={sortAdj} setSort={setSortAdj} /><SortTh label="Acciones" k="shares" sort={sortAdj} setSort={setSortAdj} /><SortTh label="$ Compra" k="avgCost" sort={sortAdj} setSort={setSortAdj} /><SortTh label="+ Primas" k="optIncome" sort={sortAdj} setSort={setSortAdj} /><SortTh label="+ Dividendos" k="divIncome" sort={sortAdj} setSort={setSortAdj} />
-                    <SortTh label="$ Ajustado" k="adjustedAvg" sort={sortAdj} setSort={setSortAdj} /><SortTh label="% Recuperado" k="pctRecovered" sort={sortAdj} setSort={setSortAdj} /><SortTh label="% Rendimiento total" k="totalReturnPct" sort={sortAdj} setSort={setSortAdj} />
+                    <SortTh label="$ Ajustado" k="adjustedAvg" sort={sortAdj} setSort={setSortAdj} /><SortTh label="% Recuperado" k="pctRecovered" sort={sortAdj} setSort={setSortAdj} /><SortTh label="% Rendimiento total" k="totalReturnPct" sort={sortAdj} setSort={setSortAdj} /><SortTh label="Resultado total" k="totalReturnAmt" sort={sortAdj} setSort={setSortAdj} /><SortTh label="Plusvalía latente (solo acción)" k="latentPnl" sort={sortAdj} setSort={setSortAdj} />
                   </tr>
                 </thead>
                 <tbody>
@@ -1947,10 +1949,12 @@ export default function Dashboard({ session }) {
                       <td className="mono" style={{ color: r.totalReturnPct == null ? "var(--muted)" : r.totalReturnPct >= 0 ? "var(--gain)" : "var(--loss)" }}>
                         {r.totalReturnPct == null ? "—" : `${r.totalReturnPct >= 0 ? "+" : ""}${r.totalReturnPct.toFixed(1)}%`}
                       </td>
+                      <td className="mono" style={{ color: r.totalReturnAmt >= 0 ? "var(--gain)" : "var(--loss)" }}>{`${r.totalReturnAmt >= 0 ? "+" : ""}${fmtCur(r.totalReturnAmt, r.currency)}`}</td>
+                      <td className="mono" style={{ color: r.latentPnl >= 0 ? "var(--gain)" : "var(--loss)" }}>{`${r.latentPnl >= 0 ? "+" : ""}${fmtCur(r.latentPnl, r.currency)}`}</td>
                     </tr>
                     {expandedTicker === r.ticker && (
                       <tr>
-                        <td colSpan={9} style={{ borderTop: "none", padding: "0 0 14px 0" }}>
+                        <td colSpan={11} style={{ borderTop: "none", padding: "0 0 14px 0" }}>
                           <TickerHistory
                             row={r}
                             trades={trades.filter((t) => t.ticker === r.ticker)}
@@ -1970,6 +1974,23 @@ export default function Dashboard({ session }) {
               </table>
             </div>
           )}
+          {tickerAdjusted.length > 0 && (() => {
+            const by = {};
+            tickerAdjusted.forEach((r) => {
+              const a = by[r.currency || "USD"] || (by[r.currency || "USD"] = { gain: 0, loss: 0 });
+              if (r.latentPnl >= 0) a.gain += r.latentPnl; else a.loss += r.latentPnl;
+            });
+            return (
+              <div style={{ marginTop: 14, fontSize: 13, lineHeight: 1.7 }}>
+                <div style={{ color: "var(--muted)", fontSize: 12, marginBottom: 4 }}>Plusvalías y minusvalías latentes de las acciones en cartera (sin vender), por divisa:</div>
+                {Object.entries(by).map(([cur, a]) => (
+                  <div key={cur} className="mono">
+                    {cur}: <span style={{ color: "var(--gain)" }}>+{fmtCur(a.gain, cur)}</span> en ganancias · <span style={{ color: "var(--loss)" }}>{fmtCur(a.loss, cur)}</span> en pérdidas · neto <strong>{fmtCur(a.gain + a.loss, cur)}</strong>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
         </div>
         )}
 
