@@ -2351,7 +2351,7 @@ function TradeTable({ trades, sellPnlById, markPrices, tradesById, lotRemainingB
                 <td style={{ fontSize: 13 }}>
                   {tradeLabel(t)}
                   {isOption && t.expiration && <div style={{ fontSize: 11, color: "var(--muted)" }}>Vence {[...new Set((t.legs || []).map((l) => legExpiration(t, l)))].sort().join(" y ") || t.expiration}</div>}
-                  {t.notes && (t.notes.startsWith("Asignación") || t.notes.startsWith("Roll")) && <div style={{ fontSize: 11, color: "var(--gold)" }}>{t.notes}</div>}
+                  {t.notes && <div style={{ fontSize: 11, color: (t.notes.startsWith("Asignación") || t.notes.startsWith("Roll")) ? "var(--gold)" : "var(--muted)" }}>{t.notes}</div>}
                 </td>
                 <td className="mono">{t.qty}{partial && <div style={{ fontSize: 10, color: "var(--gold)" }}>quedan {remaining}</div>}</td>
                 <td className="mono" style={{ fontSize: 12 }}>{tradePriceLabel(t)}</td>
