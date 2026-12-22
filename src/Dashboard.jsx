@@ -3,7 +3,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
-import { Plus, X, Trash2, CheckCircle2, RotateCcw, LogOut, LayoutDashboard, Briefcase, Wallet, ListOrdered, Menu, Percent, TrendingUp, Search, Settings, Upload, AlertTriangle, RefreshCw, FlaskConical, Layers, PieChart, Shield, Timer, CalendarRange, Rocket, Target, ChevronDown, ChevronRight, Coins } from "lucide-react";
+import { Plus, X, Trash2, CheckCircle2, RotateCcw, LogOut, LayoutDashboard, Briefcase, Wallet, ListOrdered, Menu, Percent, TrendingUp, Search, Settings, Upload, AlertTriangle, RefreshCw, FlaskConical, Layers, PieChart, Shield, Timer, CalendarRange, Rocket, Target, ChevronDown, ChevronRight, Coins, Landmark } from "lucide-react";
 import Analysis from "./Analysis";
 import Experiment from "./Experiment";
 import { parseIbkrStatement, planOptionImport } from "./ibkrImport";
@@ -15,6 +15,7 @@ import DoubleCalendarExperiment from "./DoubleCalendarExperiment";
 import RiskDefinedExperiment from "./RiskDefinedExperiment";
 import IronCondorExperiment from "./IronCondorExperiment";
 import DisruptiveExperiment from "./DisruptiveExperiment";
+import Fiscal from "./Fiscal";
 import { supabase } from "./supabaseClient";
 
 export const CURRENCIES = [
@@ -525,6 +526,7 @@ export default function Dashboard({ session }) {
       closeCommission: r.close_commission != null ? Number(r.close_commission) : 0,
       rolledFromId: r.rolled_from_id || null,
       currency: r.currency || "USD",
+      assignMv: r.assign_mv != null ? Number(r.assign_mv) : null,
     };
   }
 
@@ -1470,6 +1472,7 @@ export default function Dashboard({ session }) {
             { id: "portfolio", label: "Portafolio", icon: Briefcase },
             { id: "byticker", label: "Por Ticker", icon: Percent },
             { id: "gains", label: "Plusvalías", icon: TrendingUp },
+            { id: "fiscal", label: "Fiscal (Hacienda)", icon: Landmark },
             { id: "cash", label: "Cuenta de efectivo", icon: Wallet },
             { id: "dividends", label: "Dividendos", icon: Coins },
             { id: "trades", label: "Trades", icon: ListOrdered },
@@ -2187,6 +2190,7 @@ export default function Dashboard({ session }) {
         </div>
         )}
 
+        {view === "fiscal" && <Fiscal trades={trades} prices={prices} onTradesChanged={loadAll} />}
         {view === "analysis" && <Analysis session={session} />}
         {view === "experiment" && <Experiment session={session} />}
         {view === "options-experiment" && <OptionsExperiment session={session} />}
