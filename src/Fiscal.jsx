@@ -58,6 +58,7 @@ export default function Fiscal({ trades, prices, onTradesChanged }) {
   const [rates, setRates] = useState(null);
   const [ratesSource, setRatesSource] = useState("");
   const [method, setMethod] = useState("v2172");
+  const [fx, setFx] = useState("transmision");
   const [year, setYear] = useState(new Date().getFullYear());
   const [kindFilter, setKindFilter] = useState("all");
   const [mvEdits, setMvEdits] = useState({});
@@ -97,8 +98,8 @@ export default function Fiscal({ trades, prices, onTradesChanged }) {
 
   const result = useMemo(() => {
     if (!rates) return null;
-    return computeFiscal(trades, { rates, prices, method, today: new Date().toISOString().slice(0, 10) });
-  }, [trades, rates, prices, method]);
+    return computeFiscal(trades, { rates, prices, method, fx, today: new Date().toISOString().slice(0, 10) });
+  }, [trades, rates, prices, method, fx]);
 
   if (!result) return <div className="panel"><div className="empty">Cargando los tipos de cambio del BCE…</div></div>;
 
@@ -157,8 +158,18 @@ export default function Fiscal({ trades, prices, onTradesChanged }) {
           ) : (
             <>Criterio alternativo (el que usa IBKR en sus informes): la prima de la opción asignada no tributa aparte, sino que rebaja el coste de las acciones compradas o sube el precio de las vendidas.</>
           )}{" "}
-          FIFO por valor, comisiones incluidas, regla de los dos meses para las pérdidas, y cada importe en euros con el cambio de su fecha. Tipos de cambio: <b>{ratesSource}</b>.
+          FIFO por valor, comisiones incluidas y regla de los dos meses para las pérdidas.{" "}
+          {fx === "transmision" ? (
+            <>Divisas: el resultado se calcula en la moneda original y se pasa a euros con el cambio del día de la venta o el cierre (consulta <b>DGT V1615-25</b>).</>
+          ) : (
+            <>Divisas: cada importe se pasa a euros con el cambio de su fecha (la compra al de la compra y la venta al de la venta), así que la variación del dólar entra en el resultado.</>
+          )}{" "}
+          Tipos de cambio: <b>{ratesSource}</b>.
           {" "}Es una ayuda para preparar la declaración: confírmalo con tu gestor.
+        </div>
+        <div className="tabs" style={{ flexWrap: "wrap", marginTop: 12 }}>
+          <button className={`tab ${fx === "transmision" ? "active" : ""}`} onClick={() => setFx("transmision")}>Divisa: cambio del día de la venta</button>
+          <button className={`tab ${fx === "fechas" ? "active" : ""}`} onClick={() => setFx("fechas")}>Divisa: cambio de cada fecha</button>
         </div>
         <div className="tabs" style={{ flexWrap: "wrap", marginTop: 12 }}>
           {years.map((yy) => (
@@ -181,6 +192,8 @@ export default function Fiscal({ trades, prices, onTradesChanged }) {
         <div className="table-wrap"><table>
           <thead><tr><th>Concepto</th><th style={{ textAlign: "right" }}>Euros</th></tr></thead>
           <tbody>
+            <tr><td><b>Acciones y ETF</b> (ventas, cortos y pérdidas liberadas)</td><td className="mono" style={{ textAlign: "right", fontWeight: 600, color: color((y.byKind.venta_acciones || 0) + (y.byKind.corto || 0) + (y.byKind.perdida_liberada || 0)) }}>{eur((y.byKind.venta_acciones || 0) + (y.byKind.corto || 0) + (y.byKind.perdida_liberada || 0))}</td></tr>
+            <tr><td><b>Opciones</b> (cerradas, roladas y asignadas)</td><td className="mono" style={{ textAlign: "right", fontWeight: 600, color: color((y.byKind.opcion_cerrada || 0) + (y.byKind.opcion_rolada || 0) + (y.byKind.opcion_asignada || 0)) }}>{eur((y.byKind.opcion_cerrada || 0) + (y.byKind.opcion_rolada || 0) + (y.byKind.opcion_asignada || 0))}</td></tr>
             {Object.entries(y.byKind).map(([k, v]) => (
               <tr key={k} style={{ cursor: "pointer" }} onClick={() => setKindFilter(kindFilter === k ? "all" : k)}>
                 <td>{KIND_LABEL[k] || k}{kindFilter === k ? " ●" : ""}</td>

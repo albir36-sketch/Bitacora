@@ -11,7 +11,9 @@
 //          put comprada:  (strike − valor de mercado) − prima − gastos
 //      · Las acciones entran (o salen) a su VALOR DE MERCADO de ese día, no al strike.
 //  - Acciones: FIFO por valor, con las comisiones dentro del coste o del importe de venta.
-//  - Todo en euros: cada importe se convierte con el cambio oficial del BCE de su fecha.
+//  - En euros con el cambio oficial del BCE. Por defecto (DGT V1615-25) el resultado se calcula en
+//    la divisa original y se convierte al cambio de la fecha de la venta; opcionalmente, cada
+//    importe al cambio de su propia fecha.
 //  - Regla de los dos meses (art. 33.5 f LIRPF): una pérdida al vender acciones cotizadas no
 //    se computa si se compraron acciones de la misma empresa en los dos meses anteriores o
 //    posteriores. Se aplaza y se computa cuando se vendan las acciones que la bloquean.
@@ -144,6 +146,11 @@ export function computeFiscal(trades, opts = {}) {
     }
     let result;
     const K = leg.strike;
+    // Comprobación: una put solo se asigna con el precio por debajo del strike y una call por
+    // encima. Si no cuadra (más de un 3 %), el precio de mercado guardado es sospechoso (por
+    // ejemplo, una serie ajustada por una escisión).
+    const otmPct = leg.optionType === "put" ? (mv - K) / K : (K - mv) / K;
+    if (otmPct > 0.03) warnings.push({ type: "valor_mercado_incoherente", optionId: o.id, ticker: o.ticker, date: s.date, strike: K, text: `${o.ticker} ${s.date}: el precio de mercado guardado (${mv}) no cuadra con una asignación de ${leg.optionType} ${K}; revísalo.` });
     if (leg.action === "sell" && leg.optionType === "put") result = (leg.price - Math.max(0, K - mv)) * shares;
     else if (leg.action === "sell" && leg.optionType === "call") result = (leg.price - Math.max(0, mv - K)) * shares;
     else if (leg.action === "buy" && leg.optionType === "call") result = (Math.max(0, mv - K) - leg.price) * shares;
@@ -331,6 +338,16 @@ export function computeFiscal(trades, opts = {}) {
     pushEvent({ date: r.date, kind: "perdida_liberada", ticker: r.ticker, desc: `Pérdida aplazada de la venta del ${r.fromSaleDate}`, native: r.native, currency: r.currency, eur: r.eur });
   }
 
+  // Conversión a euros. Dos criterios:
+  //  - "transmision" (por defecto; DGT V1615-25): el resultado se calcula en la divisa original y
+  //    se pasa a euros con el cambio de la fecha de la venta, cierre o asignación.
+  //  - "fechas": cada importe se convierte con el cambio de su propia fecha (la compra al de la
+  //    compra, la venta al de la venta), de modo que la variación del dólar entra en el resultado.
+  if ((opts.fx || "transmision") === "transmision") {
+    for (const e of events) e.eur = toEur(e.native, e.currency, e.date);
+    for (const d of deferrals) d.eur = toEur(d.native, d.currency, d.date);
+  }
+
   // 5) Resumen por año
   const years = {};
   for (const e of events) {
@@ -344,7 +361,11 @@ export function computeFiscal(trades, opts = {}) {
   const pendingDeferred = [];
   for (const l of lotsAll) for (const blk of l.deferredBlocks || []) {
     const pendingQty = blk.qty - blk.releasedQty;
-    if (pendingQty > EPS) pendingDeferred.push({ ticker: l.ticker, saleDate: blk.saleDate, blockerDate: l.date, qty: pendingQty, eur: blk.eur * (pendingQty / blk.qty), native: blk.native * (pendingQty / blk.qty), currency: l.currency });
+    if (pendingQty > EPS) {
+      const native = blk.native * (pendingQty / blk.qty);
+      const eurAmt = (opts.fx || "transmision") === "transmision" ? toEur(native, l.currency, blk.saleDate) : blk.eur * (pendingQty / blk.qty);
+      pendingDeferred.push({ ticker: l.ticker, saleDate: blk.saleDate, blockerDate: l.date, qty: pendingQty, eur: eurAmt, native, currency: l.currency });
+    }
   }
   const prices = opts.prices || {};
   const openLots = [];
@@ -352,7 +373,8 @@ export function computeFiscal(trades, opts = {}) {
     if (l.qty <= EPS) continue;
     const p = prices[tk];
     const valueEur = p != null ? toEur(p * l.qty, l.currency, today) : null;
-    const costEur = l.eurPerShare * l.qty;
+    // con el criterio de la transmisión, el coste se pasa a euros al cambio de hoy
+    const costEur = (opts.fx || "transmision") === "transmision" ? toEur(l.pxNative * l.qty, l.currency, today) : l.eurPerShare * l.qty;
     const recentBuy = l.date > addMonths(today, -2);
     openLots.push({ ticker: tk, date: l.date, qty: l.qty, currency: l.currency, costNativePerShare: l.pxNative, strikeNative: l.strikeNative,
       costEur, valueEur, unrealizedEur: valueEur != null ? valueEur - costEur : null, recentBuy,
