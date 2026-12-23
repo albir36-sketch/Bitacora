@@ -6,6 +6,7 @@ import {
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import { SortTh, sortRows } from "./tableSort";
+const fmtDec = (n, d = 2) => Number(n).toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: d, maximumFractionDigits: d });
 
 // Experimento de opciones: cartera TEÓRICA de 10.000 $ que vende prima con riesgo definido
 // (put spreads sobre empresas y sobre índices, call spreads e iron condor) y se compara con la cartera de acciones del otro
@@ -31,15 +32,15 @@ const STOP_MULTIPLE = 3; // el spread vale 3 veces lo cobrado = pérdida de 2 ve
 
 const num = (v) => (v == null ? null : Number(v));
 const fmtMoney = (n, digits = 2) =>
-  n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits })} $`;
+  n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits })} $`;
 const fmtSigned = (n, digits = 2) => (n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${fmtMoney(n, digits)}`);
 const fmtPct = (n, digits = 1) =>
-  n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+  n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 const fmtPts = (n, digits = 1) =>
-  n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits })} pp`;
+  n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits })} pp`;
 const fmtPlain = (n, digits = 0) =>
-  n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
-const fmtStrike = (n) => Number(n).toLocaleString("es-ES", { maximumFractionDigits: 2 });
+  n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+const fmtStrike = (n) => Number(n).toLocaleString("es-ES", { useGrouping: "always", maximumFractionDigits: 2 });
 const fmtDate = (iso) => {
   if (!iso) return "—";
   const [y, m, d] = String(iso).slice(0, 10).split("-");
@@ -351,12 +352,12 @@ export default function OptionsExperiment({ session }) {
             <LineChart data={chartData} margin={{ top: 8, right: 28, left: 0, bottom: 0 }}>
               <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
               <XAxis dataKey="date" tick={{ fill: "#7E8CA6", fontSize: 11 }} axisLine={{ stroke: "#20304C" }} tickLine={false} minTickGap={40} />
-              <YAxis domain={["auto", "auto"]} tick={{ fill: "#7E8CA6", fontSize: 12 }} axisLine={{ stroke: "#20304C" }} tickLine={false} width={48} tickFormatter={(v) => v.toFixed(0)} />
+              <YAxis domain={["auto", "auto"]} tick={{ fill: "#7E8CA6", fontSize: 12 }} axisLine={{ stroke: "#20304C" }} tickLine={false} width={48} tickFormatter={(v) => fmtDec(v, 0)} />
               <ReferenceLine y={100} stroke="#20304C" />
               <Tooltip
                 contentStyle={{ background: "#0E1626", border: "1px solid #20304C", borderRadius: 8, fontSize: 13, padding: "8px 12px" }}
                 labelStyle={{ color: "var(--gold)", fontFamily: "'IBM Plex Mono', monospace", marginBottom: 4 }}
-                formatter={(v, name) => [`${v.toFixed(2)} (${fmtPct(v - 100, 2)})`, name]}
+                formatter={(v, name) => [`${fmtDec(v, 2)} (${fmtPct(v - 100, 2)})`, name]}
               />
               <Legend wrapperStyle={{ fontSize: 12, color: "var(--muted)" }} />
               <Line type="linear" name="Opciones" dataKey="opciones" stroke={COLORS.opciones} strokeWidth={2.5} dot={chartData.length < 15} activeDot={{ r: 5 }} isAnimationActive={false} />
@@ -415,7 +416,7 @@ export default function OptionsExperiment({ session }) {
                             {r.thesis && <div style={{ color: "var(--text)" }}>{r.thesis}</div>}
                             <div style={{ marginTop: 4 }}>
                               Entró el {fmtDate(r.entry_date)} con {r.ticker} a {fmtMoney(num(r.underlying_entry))}
-                              {r.short_delta != null ? ` · delta vendida ${Number(r.short_delta).toLocaleString("es-ES", { maximumFractionDigits: 2 })}` : ""}
+                              {r.short_delta != null ? ` · delta vendida ${Number(r.short_delta).toLocaleString("es-ES", { useGrouping: "always", maximumFractionDigits: 2 })}` : ""}
                               {r.iv_entry != null ? ` · volatilidad implícita ${fmtPlain(num(r.iv_entry) * 100, 0)}` : ""}
                               {` · crédito ${fmtPlain((r.credit / r.width) * 100, 0)} del ancho`}
                               {` · beneficio máximo ${fmtMoney(r.maxProfit)}`}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, X, Trash2, ArrowLeft, RefreshCw } from "lucide-react";
 import { supabase } from "./supabaseClient";
+const fmtDec = (n, d = 2) => Number(n).toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: d, maximumFractionDigits: d });
 
 const FINNHUB_KEY = import.meta.env.VITE_FINNHUB_API_KEY;
 
@@ -16,9 +17,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const fmtNum = (n, digits = 2) => {
   if (n == null || Number.isNaN(n)) return "—";
-  return n.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  return n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits });
 };
-const fmtPct = (n, digits = 2) => (n == null || Number.isNaN(n)) ? "—" : `${n.toFixed(digits)}%`;
+const fmtPct = (n, digits = 2) => (n == null || Number.isNaN(n)) ? "—" : `${fmtDec(n, digits)}%`;
 
 // ---------- fórmulas (verificadas contra la hoja de referencia del usuario) ----------
 // Tasa de crecimiento anual compuesta (CAGR) del beneficio, usando el PRIMER y el ÚLTIMO año CON
@@ -39,7 +40,7 @@ function detectValueTraps(years, wacc) {
     checks.push({
       id: "payout", label: "Payout Ratio", available: true,
       triggered: payout > 80, severe: payout > 100,
-      detail: `${payout.toFixed(0)}% del beneficio se destina a dividendo`,
+      detail: `${fmtDec(payout, 0)}% del beneficio se destina a dividendo`,
       reminder: "Razonable: por debajo del 60-70% suele ser sostenible. Por encima del 80%, vigilar; por encima del 100%, la empresa reparte más de lo que gana — el recorte de dividendo puede estar cerca.",
     });
   } else {
@@ -57,7 +58,7 @@ function detectValueTraps(years, wacc) {
     checks.push({
       id: "margins", label: "Tendencia de márgenes", available: grossMargins.length >= 3 || opMargins.length >= 3,
       triggered: grossDown || opDown, severe: grossDown && opDown,
-      detail: `Margen bruto: ${grossMargins.map((v) => v.toFixed(0) + "%").join(" → ")} · Margen operativo: ${opMargins.map((v) => v.toFixed(0) + "%").join(" → ")}`,
+      detail: `Margen bruto: ${grossMargins.map((v) => fmtDec(v, 0) + "%").join(" → ")} · Margen operativo: ${opMargins.map((v) => fmtDec(v, 0) + "%").join(" → ")}`,
       reminder: "Razonable: márgenes estables o creciendo. Una caída puntual de un año no es grave; una caída sostenida y constante varios años seguidos sí indica que la empresa pierde poder de fijación de precios frente a la competencia.",
     });
   } else {
@@ -89,7 +90,7 @@ function detectValueTraps(years, wacc) {
     checks.push({
       id: "debt", label: "Deuda Neta / EBITDA", available: true,
       triggered: ratio > 3, severe: ratio > 4,
-      detail: `${ratio.toFixed(1)}x`,
+      detail: `${fmtDec(ratio, 1)}x`,
       reminder: "Razonable: por debajo de 2x es cómodo; entre 2x y 3x, aceptable según el sector (las utilities o telecos suelen aguantar más deuda que una tecnológica). Por encima de 3-4x, la empresa está muy apalancada y una subida de tipos le puede hacer mucho daño.",
     });
   } else {
@@ -103,7 +104,7 @@ function detectValueTraps(years, wacc) {
     checks.push({
       id: "roic", label: "ROIC < WACC", available: true,
       triggered: r.roc < waccUsed, severe: r.roc < 0,
-      detail: `ROC≈${r.roc.toFixed(1)}% vs WACC asumido ${waccUsed}%`,
+      detail: `ROC≈${fmtDec(r.roc, 1)}% vs WACC asumido ${waccUsed}%`,
       reminder: "Razonable: que el ROC/ROIC esté claramente por encima del coste de capital (aquí, un 9% asumido). Si está por debajo, la empresa destruye valor cada vez que reinvierte un euro; si es negativo, la señal es aún más grave.",
     });
   } else {
@@ -554,7 +555,7 @@ export default function Analysis({ session }) {
                   if (value == null) return;
                   updateCompany(selected.id, {
                     target1: Math.round(value * 100) / 100,
-                    target1_note: `Sugerido automáticamente (${formula}${growthRate != null ? `, g=${growthRate.toFixed(1)}%` : ""}). Puedes cambiarlo cuando quieras.`,
+                    target1_note: `Sugerido automáticamente (${formula}${growthRate != null ? `, g=${fmtDec(growthRate, 1)}%` : ""}). Puedes cambiarlo cuando quieras.`,
                   });
                 }}
               >
@@ -634,11 +635,11 @@ export default function Analysis({ session }) {
                     />
                     <ComputedRow
                       label="Graham modificada (crecimiento)" years={visibleYears} calcKey="grahamGrowth" nowData={nowData} decimals={2} growthRate={growthRate}
-                      tooltip={`Precio razonable de Graham para empresas EN CRECIMIENTO: Beneficio por acción × (8,5 + 2×g), donde g es el % de crecimiento anual del beneficio (aquí, el histórico calculado sobre los años que tienes guardados${growthRate != null ? `: ${growthRate.toFixed(1)}%` : ""}). Mejor para negocios que crecen con fuerza y tienen poco activo tangible (tecnología, salud, farma). La "g" es una estimación basada en el pasado, no una garantía de futuro.`}
+                      tooltip={`Precio razonable de Graham para empresas EN CRECIMIENTO: Beneficio por acción × (8,5 + 2×g), donde g es el % de crecimiento anual del beneficio (aquí, el histórico calculado sobre los años que tienes guardados${growthRate != null ? `: ${fmtDec(growthRate, 1)}%` : ""}). Mejor para negocios que crecen con fuerza y tienen poco activo tangible (tecnología, salud, farma). La "g" es una estimación basada en el pasado, no una garantía de futuro.`}
                     />
                     <ComputedRow
                       label="Graham modificada (crecimiento suavizado)" years={visibleYears} calcKey="grahamGrowthSmoothed" nowData={nowData} decimals={2} growthRate={growthRate}
-                      tooltip={`Igual que la fórmula anterior, pero con la "g" limitada a un máximo del 12% (aunque el crecimiento histórico real${growthRate != null ? ` sea del ${growthRate.toFixed(1)}%` : " sea mayor"}). Sirve para no dejarte llevar por un crecimiento puntualmente muy alto y poco sostenible — compara las dos con el tiempo: si se separan mucho, es que el crecimiento histórico de la empresa está muy por encima de ese 12%.`}
+                      tooltip={`Igual que la fórmula anterior, pero con la "g" limitada a un máximo del 12% (aunque el crecimiento histórico real${growthRate != null ? ` sea del ${fmtDec(growthRate, 1)}%` : " sea mayor"}). Sirve para no dejarte llevar por un crecimiento puntualmente muy alto y poco sostenible — compara las dos con el tiempo: si se separan mucho, es que el crecimiento histórico de la empresa está muy por encima de ese 12%.`}
                     />
                     <ComputedRow
                       label="Ratio PEG (Peter Lynch)" years={visibleYears} calcKey="pegRatio" nowData={nowData} decimals={2} growthRate={growthRate}
@@ -758,7 +759,7 @@ function ShoppingList({ companies, allPrices, onSelect }) {
                   <div style={{ fontSize: 10, color: "var(--muted)", fontWeight: 400, whiteSpace: "normal", maxWidth: 160 }}>{r.company.target1_note}</div>
                 )}
               </td>
-              <td className="mono" style={{ color: diffColor(r.above1) }}>{r.diff1 != null ? `${r.diff1 >= 0 ? "+" : ""}${r.diff1.toFixed(1)}%` : "—"}</td>
+              <td className="mono" style={{ color: diffColor(r.above1) }}>{r.diff1 != null ? `${r.diff1 >= 0 ? "+" : ""}${fmtDec(r.diff1, 1)}%` : "—"}</td>
               <td>{r.company.target1 != null && <Flag buy={r.buy1} almost={r.almost1} label="mod." />}</td>
               <td className="mono" title={r.company.target2_note || undefined}>
                 {r.company.target2 != null ? fmtNum(r.company.target2, 2) : "—"}
@@ -766,7 +767,7 @@ function ShoppingList({ companies, allPrices, onSelect }) {
                   <div style={{ fontSize: 10, color: "var(--muted)", fontWeight: 400, whiteSpace: "normal", maxWidth: 160 }}>{r.company.target2_note}</div>
                 )}
               </td>
-              <td className="mono" style={{ color: diffColor(r.above2) }}>{r.diff2 != null ? `${r.diff2 >= 0 ? "+" : ""}${r.diff2.toFixed(1)}%` : "—"}</td>
+              <td className="mono" style={{ color: diffColor(r.above2) }}>{r.diff2 != null ? `${r.diff2 >= 0 ? "+" : ""}${fmtDec(r.diff2, 1)}%` : "—"}</td>
               <td>{r.company.target2 != null && <Flag buy={r.buy2} almost={r.almost2} label="fuerte" />}</td>
             </tr>
           ))}

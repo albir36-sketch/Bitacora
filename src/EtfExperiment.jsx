@@ -6,6 +6,7 @@ import {
 import { RefreshCw } from "lucide-react";
 import { supabase } from "./supabaseClient";
 import { SortTh, sortRows } from "./tableSort";
+const fmtDec = (n, d = 2) => Number(n).toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: d, maximumFractionDigits: d });
 
 // Experimento de ETF: cartera TEÓRICA de 10.000 $ en ETF sectoriales de EE. UU., elegidos según la
 // fase del ciclo económico con reglas fijas. Se compara con el S&P 500 (SPY), el Nasdaq-100 (QQQ)
@@ -50,19 +51,19 @@ async function fetchQuoteFull(ticker) {
 
 const num = (v) => (v == null ? null : Number(v));
 const fmtMoney = (n, digits = 2) =>
-  n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits })} $`;
+  n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits })} $`;
 const fmtPct = (n, digits = 1) =>
-  n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
+  n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits })}%`;
 const fmtPts = (n, digits = 1) =>
-  n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits })} pp`;
+  n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits })} pp`;
 const fmtNum = (n, digits = 2) =>
-  n == null || Number.isNaN(n) ? "—" : n.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  n == null || Number.isNaN(n) ? "—" : n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits });
 const fmtDate = (iso) => {
   if (!iso) return "—";
   const [y, m, d] = String(iso).slice(0, 10).split("-");
   return `${d}/${m}/${y}`;
 };
-const fmtWeight = (n) => (n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
+const fmtWeight = (n) => (n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`);
 const signColor = (n) => (n == null || Number.isNaN(n) || n === 0 ? "var(--muted)" : n > 0 ? "var(--gain)" : "var(--loss)");
 const pct = (now, base) => (now == null || !base ? null : (now / base - 1) * 100);
 
@@ -410,12 +411,12 @@ export default function EtfExperiment({ session }) {
               <LineChart data={chartData} margin={{ top: 8, right: 28, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
                 <XAxis dataKey="date" tick={{ fill: "#7E8CA6", fontSize: 11 }} axisLine={{ stroke: "#20304C" }} tickLine={false} minTickGap={40} />
-                <YAxis domain={["auto", "auto"]} tick={{ fill: "#7E8CA6", fontSize: 12 }} axisLine={{ stroke: "#20304C" }} tickLine={false} width={48} tickFormatter={(v) => v.toFixed(0)} />
+                <YAxis domain={["auto", "auto"]} tick={{ fill: "#7E8CA6", fontSize: 12 }} axisLine={{ stroke: "#20304C" }} tickLine={false} width={48} tickFormatter={(v) => fmtDec(v, 0)} />
                 <ReferenceLine y={100} stroke="#20304C" />
                 <Tooltip
                   contentStyle={{ background: "#0E1626", border: "1px solid #20304C", borderRadius: 8, fontSize: 13, padding: "8px 12px" }}
                   labelStyle={{ color: "var(--gold)", fontFamily: "'IBM Plex Mono', monospace", marginBottom: 4 }}
-                  formatter={(v, name) => [`${v.toFixed(2)} (${fmtPct(v - 100, 2)})`, name]}
+                  formatter={(v, name) => [`${fmtDec(v, 2)} (${fmtPct(v - 100, 2)})`, name]}
                 />
                 <Legend wrapperStyle={{ fontSize: 12, color: "var(--muted)" }} />
                 <Line type="linear" name="Cartera por ciclo" dataKey="cartera" stroke={COLORS.cartera} strokeWidth={2.5} dot={chartData.length < 15} activeDot={{ r: 5 }} isAnimationActive={false} />

@@ -14,10 +14,10 @@ import { SortTh, sortRows } from "./tableSort";
 
 const num = (v) => (v == null ? null : Number(v));
 const fmtMoney = (n, digits = 2) =>
-  n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("de-DE", { minimumFractionDigits: digits, maximumFractionDigits: digits })} $`;
+  n == null || Number.isNaN(n) ? "—" : `${n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits })} $`;
 const fmtSigned = (n, digits = 2) => (n == null || Number.isNaN(n) ? "—" : `${n > 0 ? "+" : ""}${fmtMoney(n, digits)}`);
 const fmtNum = (n, digits = 2) =>
-  n == null || Number.isNaN(n) ? "—" : n.toLocaleString("es-ES", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  n == null || Number.isNaN(n) ? "—" : n.toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: digits, maximumFractionDigits: digits });
 const fmtPctOf = (v, base, digits = 2) =>
   v == null || base == null ? "" : ` (${v / base - 1 > 0 ? "+" : ""}${fmtNum((v / base - 1) * 100, digits)}%)`;
 const fmtDate = (iso) => {

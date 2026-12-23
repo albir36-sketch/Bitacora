@@ -8,7 +8,7 @@ import { computeFiscal } from "./fiscal";
 const eur = (n) => (n == null || Number.isNaN(n) ? "—" : n.toLocaleString("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" }));
 // useGrouping "always": es-ES omite el punto de millares en números de 4 cifras (1234 → "1234"); así sale siempre 1.234
 const num = (n, d = 2) => (n == null ? "—" : n.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: "always" }));
-const numFree = (n) => (n == null ? "—" : n.toLocaleString("es-ES", { maximumFractionDigits: 4, useGrouping: "always" }));
+const numFree = (n) => (n == null ? "—" : n.toLocaleString("es-ES", { useGrouping: "always", maximumFractionDigits: 4, useGrouping: "always" }));
 const color = (n) => (n == null ? "var(--muted)" : n >= 0 ? "var(--gain)" : "var(--loss)");
 
 const KIND_LABEL = {

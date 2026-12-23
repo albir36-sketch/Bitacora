@@ -17,6 +17,7 @@ import IronCondorExperiment from "./IronCondorExperiment";
 import DisruptiveExperiment from "./DisruptiveExperiment";
 import Fiscal from "./Fiscal";
 import { supabase } from "./supabaseClient";
+const fmtDec = (n, d = 2) => Number(n).toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: d, maximumFractionDigits: d });
 
 export const CURRENCIES = [
   { code: "USD", symbol: "$" },
@@ -47,13 +48,13 @@ function convert(amount, fromCur, toCur, rates) {
 }
 
 const fmt = (n) =>
-  (n < 0 ? `-${ACTIVE_SYMBOL}` : ACTIVE_SYMBOL) + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  (n < 0 ? "-" : "") + Math.abs(n).toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ` ${ACTIVE_SYMBOL}`;
 const fmtCompact = (n) =>
-  (n < 0 ? `-${ACTIVE_SYMBOL}` : ACTIVE_SYMBOL) + Math.abs(n).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  (n < 0 ? "-" : "") + Math.abs(n).toLocaleString("es-ES", { useGrouping: "always", maximumFractionDigits: 0 }) + ` ${ACTIVE_SYMBOL}`;
 // Para celdas de tabla que muestran un importe en SU PROPIA divisa (no la divisa de totales activa)
 const fmtCur = (n, curCode) => {
   const sym = currencySymbol(curCode);
-  return (n < 0 ? `-${sym}` : sym) + Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (n < 0 ? "-" : "") + Math.abs(n).toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ` ${sym}`;
 };
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -1037,7 +1038,7 @@ export default function Dashboard({ session }) {
         const remaining = lotRemainingByTradeId[lot.id] ?? 0;
         const lotFraction = lot.qty > 0 ? Math.min(1, remaining / lot.qty) : 0;
         optFullMap[t.ticker] = (optFullMap[t.ticker] || 0) + pnl * lotFraction;
-        countedById[t.id] = { amount: pnl * lotFraction, note: lotFraction < 0.9999 ? `${(lotFraction * 100).toFixed(0)}% (solo la parte de ese lote que aún conservas)` : "" };
+        countedById[t.id] = { amount: pnl * lotFraction, note: lotFraction < 0.9999 ? `${fmtDec((lotFraction * 100), 0)}% (solo la parte de ese lote que aún conservas)` : "" };
       } else {
         optAssignedMap[t.ticker] = (optAssignedMap[t.ticker] || 0) + pnl;
         countedById[t.id] = { amount: pnl, prorate: true };
@@ -1063,7 +1064,7 @@ export default function Dashboard({ session }) {
       const keptFraction = totalBought > 0 ? Math.min(1, p.shares / totalBought) : 1;
       for (const t of assignedOptions) {
         const c = countedById[t.id];
-        if (t.ticker === p.ticker && c && c.prorate) { c.amount = c.amount * keptFraction; c.note = keptFraction < 0.9999 ? `${(keptFraction * 100).toFixed(0)}% (prorrateado a las acciones que conservas)` : ""; }
+        if (t.ticker === p.ticker && c && c.prorate) { c.amount = c.amount * keptFraction; c.note = keptFraction < 0.9999 ? `${fmtDec((keptFraction * 100), 0)}% (prorrateado a las acciones que conservas)` : ""; }
       }
       const optIncome = (optAssignedMap[p.ticker] || 0) * keptFraction + (optFullMap[p.ticker] || 0);
       const divIncome = divMap[p.ticker] || 0;
@@ -1511,7 +1512,7 @@ export default function Dashboard({ session }) {
                 {combinedTotal.breakdown.map((b, i) => (
                   <span key={b.code}>
                     {i > 0 && " + "}
-                    {currencySymbol(b.code)}{b.value.toLocaleString("en-US", { maximumFractionDigits: 0 })} {b.code}
+                    {b.value.toLocaleString("es-ES", { useGrouping: "always", maximumFractionDigits: 0 })} {currencySymbol(b.code)}
                   </span>
                 ))}
                 {fxLoading && " · actualizando tasas…"}
@@ -1539,7 +1540,7 @@ export default function Dashboard({ session }) {
           <div className="card">
             <div className="card-label">Win Rate</div>
             <div className="card-value" style={{ color: winRate == null ? "var(--muted)" : winRate >= 60 ? "var(--gain)" : winRate >= 40 ? "var(--gold)" : "var(--loss)" }}>
-              {winRate == null ? "—" : `${winRate.toFixed(0)}%`}
+              {winRate == null ? "—" : `${fmtDec(winRate, 0)}%`}
             </div>
             <div className="card-sub">{wins}/{closedForWinRate.length} ganadores</div>
           </div>
@@ -1569,7 +1570,7 @@ export default function Dashboard({ session }) {
             <div className="card">
               <div className="card-label">Rendimiento Total</div>
               <div className="card-value" style={{ color: totalReturnPct == null ? "var(--muted)" : totalReturnPct >= 0 ? "var(--gain)" : "var(--loss)" }}>
-                {totalReturnPct == null ? "—" : `${totalReturnPct >= 0 ? "+" : ""}${totalReturnPct.toFixed(1)}%`}
+                {totalReturnPct == null ? "—" : `${totalReturnPct >= 0 ? "+" : ""}${fmtDec(totalReturnPct, 1)}%`}
               </div>
               <div className="card-sub">sobre lo aportado</div>
             </div>
@@ -1590,7 +1591,7 @@ export default function Dashboard({ session }) {
             <div className="card">
               <div className="card-label">Rendimiento del periodo</div>
               <div className="card-value" style={{ color: periodReturnPct == null ? "var(--muted)" : periodReturnPct >= 0 ? "var(--gain)" : "var(--loss)" }}>
-                {periodReturnPct == null ? "—" : `${periodReturnPct >= 0 ? "+" : ""}${periodReturnPct.toFixed(1)}%`}
+                {periodReturnPct == null ? "—" : `${periodReturnPct >= 0 ? "+" : ""}${fmtDec(periodReturnPct, 1)}%`}
               </div>
               <div className="card-sub">sobre capital al inicio del periodo</div>
             </div>
@@ -1859,22 +1860,22 @@ export default function Dashboard({ session }) {
             <div className="card" style={{ maxWidth: 320, flex: "1 1 280px" }}>
               <div className="card-label">Rendimiento del periodo (money-weighted)</div>
               <div className="card-value big" style={{ color: gainsSimpleReturnPct == null ? "var(--muted)" : gainsSimpleReturnPct >= 0 ? "var(--gain)" : "var(--loss)" }}>
-                {gainsSimpleReturnPct == null ? "—" : `${gainsSimpleReturnPct >= 0 ? "+" : ""}${(gainsSimpleReturnPct * 100).toFixed(1)}%`}
+                {gainsSimpleReturnPct == null ? "—" : `${gainsSimpleReturnPct >= 0 ? "+" : ""}${fmtDec((gainsSimpleReturnPct * 100), 1)}%`}
               </div>
               <div className="card-sub">
                 {gainsSaldoMedio > 0
                   ? `sobre ${fmt(gainsSaldoMedio)}${nearbySnapshot ? " (valor real)" : ""} · ${gainsPeriodDays}d`
                   : "saldo de referencia no disponible en este periodo"}
-                {gainsTAE != null && <> · anualizado (TAE): <span style={{ color: gainsTAE >= 0 ? "var(--gain)" : "var(--loss)" }}>{gainsTAE >= 0 ? "+" : ""}{gainsTAE.toFixed(1)}%</span></>}
+                {gainsTAE != null && <> · anualizado (TAE): <span style={{ color: gainsTAE >= 0 ? "var(--gain)" : "var(--loss)" }}>{gainsTAE >= 0 ? "+" : ""}{fmtDec(gainsTAE, 1)}%</span></>}
               </div>
             </div>
             <div className="card" style={{ maxWidth: 320, flex: "1 1 280px" }}>
               <div className="card-label">Rendimiento del periodo (time-weighted)</div>
               <div className="card-value big" style={{ color: gainsTWRPeriod >= 0 ? "var(--gain)" : "var(--loss)" }}>
-                {gainsTWRPeriod >= 0 ? "+" : ""}{(gainsTWRPeriod * 100).toFixed(1)}%
+                {gainsTWRPeriod >= 0 ? "+" : ""}{fmtDec((gainsTWRPeriod * 100), 1)}%
               </div>
               <div className="card-sub">
-                {gainsPeriodDays}d · anualizado (TWR): <span style={{ color: gainsTWR >= 0 ? "var(--gain)" : "var(--loss)" }}>{gainsTWR >= 0 ? "+" : ""}{gainsTWR.toFixed(1)}%</span>
+                {gainsPeriodDays}d · anualizado (TWR): <span style={{ color: gainsTWR >= 0 ? "var(--gain)" : "var(--loss)" }}>{gainsTWR >= 0 ? "+" : ""}{fmtDec(gainsTWR, 1)}%</span>
               </div>
             </div>
           </div>
@@ -1948,9 +1949,9 @@ export default function Dashboard({ session }) {
                       <td className="mono" style={{ color: r.optIncome === 0 ? "var(--muted)" : r.optIncome > 0 ? "var(--gain)" : "var(--loss)" }}>{r.optIncome === 0 ? "—" : fmtCur(r.optIncome, r.currency)}</td>
                       <td className="mono" style={{ color: r.divIncome === 0 ? "var(--muted)" : "var(--gain)" }}>{r.divIncome === 0 ? "—" : fmtCur(r.divIncome, r.currency)}</td>
                       <td className="mono" style={{ fontWeight: 600 }}>{fmtCur(r.adjustedAvg, r.currency)}</td>
-                      <td className="mono" style={{ color: "var(--gold)" }}>{r.pctRecovered == null ? "—" : `${r.pctRecovered.toFixed(1)}%`}</td>
+                      <td className="mono" style={{ color: "var(--gold)" }}>{r.pctRecovered == null ? "—" : `${fmtDec(r.pctRecovered, 1)}%`}</td>
                       <td className="mono" style={{ color: r.totalReturnPct == null ? "var(--muted)" : r.totalReturnPct >= 0 ? "var(--gain)" : "var(--loss)" }}>
-                        {r.totalReturnPct == null ? "—" : `${r.totalReturnPct >= 0 ? "+" : ""}${r.totalReturnPct.toFixed(1)}%`}
+                        {r.totalReturnPct == null ? "—" : `${r.totalReturnPct >= 0 ? "+" : ""}${fmtDec(r.totalReturnPct, 1)}%`}
                       </td>
                       <td className="mono" style={{ color: r.totalReturnAmt >= 0 ? "var(--gain)" : "var(--loss)" }}>{`${r.totalReturnAmt >= 0 ? "+" : ""}${fmtCur(r.totalReturnAmt, r.currency)}`}</td>
                       <td className="mono" style={{ color: r.latentPnl >= 0 ? "var(--gain)" : "var(--loss)" }}>{`${r.latentPnl >= 0 ? "+" : ""}${fmtCur(r.latentPnl, r.currency)}`}</td>
@@ -2037,7 +2038,7 @@ export default function Dashboard({ session }) {
                         </td>
                         <td className="mono">{fmtCur(mv, p.currency)}</td>
                         <td className="mono" style={{ color: pnl >= 0 ? "var(--gain)" : "var(--loss)" }}>{fmtCur(pnl, p.currency)}</td>
-                        <td className="mono" style={{ color: pnl >= 0 ? "var(--gain)" : "var(--loss)" }}>{pct.toFixed(1)}%</td>
+                        <td className="mono" style={{ color: pnl >= 0 ? "var(--gain)" : "var(--loss)" }}>{fmtDec(pct, 1)}%</td>
                         <td>
                           <div style={{ display: "flex", gap: 6 }}>
                             <button
@@ -2930,7 +2931,7 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
               checked={checkedCash}
               setChecked={setCheckedCash}
               isDup={(c) => isDupCash(c, existingCashTx)}
-              renderRow={(c) => `${c.date} · ${c.type === "deposit" ? "Depósito" : "Retiro"} · ${c.amount.toFixed(2)} ${c.currency}`}
+              renderRow={(c) => `${c.date} · ${c.type === "deposit" ? "Depósito" : "Retiro"} · ${fmtDec(c.amount, 2)} ${c.currency}`}
             />
             <ImportSection
               title={`Dividendos (${parsed.dividends.length})`}
@@ -2938,7 +2939,7 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
               checked={checkedDiv}
               setChecked={setCheckedDiv}
               isDup={(d) => isDupDividend(d, existingDividends)}
-              renderRow={(d) => `${d.date} · ${d.ticker} · ${d.amount.toFixed(2)} ${d.currency}`}
+              renderRow={(d) => `${d.date} · ${d.ticker} · ${fmtDec(d.amount, 2)} ${d.currency}`}
             />
             <ImportSection
               title={`Acciones (${parsed.stocks.length})`}
