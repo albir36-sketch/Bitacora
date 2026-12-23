@@ -5,8 +5,10 @@ import { computeFiscal } from "./fiscal";
 // Vista «Fiscal»: plusvalías y minusvalías como las calcula Hacienda (IRPF), en euros.
 // El cálculo está en fiscal.js; aquí solo se cargan los tipos de cambio del BCE y se muestra.
 
-const eur = (n) => (n == null || Number.isNaN(n) ? "—" : n.toLocaleString("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 }));
-const num = (n, d = 2) => (n == null ? "—" : n.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const eur = (n) => (n == null || Number.isNaN(n) ? "—" : n.toLocaleString("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: "always" }));
+// useGrouping "always": es-ES omite el punto de millares en números de 4 cifras (1234 → "1234"); así sale siempre 1.234
+const num = (n, d = 2) => (n == null ? "—" : n.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: "always" }));
+const numFree = (n) => (n == null ? "—" : n.toLocaleString("es-ES", { maximumFractionDigits: 4, useGrouping: "always" }));
 const color = (n) => (n == null ? "var(--muted)" : n >= 0 ? "var(--gain)" : "var(--loss)");
 
 const KIND_LABEL = {
@@ -280,7 +282,7 @@ export default function Fiscal({ trades, prices, onTradesChanged }) {
                   {missingMv.map((w) => (
                     <tr key={w.optionId}>
                       <td className="mono">{w.ticker}</td><td className="mono">{w.date}</td>
-                      <td className="mono" style={{ textAlign: "right" }}>{w.strike}</td>
+                      <td className="mono" style={{ textAlign: "right" }}>{numFree(w.strike)}</td>
                       <td><input className="price-input" style={{ width: 110 }} value={mvEdits[w.optionId] || ""} onChange={(e) => setMvEdits({ ...mvEdits, [w.optionId]: e.target.value })} placeholder="cierre" /></td>
                       <td><button className="btn btn-ghost" style={{ padding: "4px 10px", fontSize: 12 }} disabled={saving === w.optionId} onClick={() => saveMv(w.optionId)}>{saving === w.optionId ? "Guardando…" : "Guardar"}</button></td>
                     </tr>

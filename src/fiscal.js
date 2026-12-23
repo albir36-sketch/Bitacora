@@ -1,3 +1,5 @@
+// Números a la española con punto de millares SIEMPRE (es-ES lo omite en 4 cifras)
+const fmtEs = (n, max = 2, min = 0) => (n == null || Number.isNaN(n) ? "—" : Number(n).toLocaleString("es-ES", { minimumFractionDigits: min, maximumFractionDigits: max, useGrouping: "always" }));
 // Cálculo fiscal (IRPF España) de las operaciones de la bitácora.
 //
 // Criterio de Hacienda que se aplica (consulta vinculante DGT V2172-21):
@@ -138,7 +140,7 @@ export function computeFiscal(trades, opts = {}) {
       // de las acciones y la opción no tiene resultado propio.
       if (mv == null) {
         // Sin valor de mercado no se puede aplicar la V2172-21: se avisa.
-        warnings.push({ type: "sin_valor_mercado", optionId: o.id, ticker: o.ticker, date: s.date, strike: leg.strike, text: `${o.ticker} ${s.date}: falta el precio de mercado del día de la asignación (strike ${leg.strike}).` });
+        warnings.push({ type: "sin_valor_mercado", optionId: o.id, ticker: o.ticker, date: s.date, strike: leg.strike, text: `${o.ticker} ${s.date}: falta el precio de mercado del día de la asignación (strike ${fmtEs(leg.strike, 4)}).` });
       }
       const adj = leg.action === "sell" ? (assignedLegAction(leg) === "buy" ? -leg.price : leg.price) : (assignedLegAction(leg) === "buy" ? leg.price : -leg.price);
       fiscalPriceByStockId[s.id] = leg.strike + adj;
@@ -150,7 +152,7 @@ export function computeFiscal(trades, opts = {}) {
     // encima. Si no cuadra (más de un 3 %), el precio de mercado guardado es sospechoso (por
     // ejemplo, una serie ajustada por una escisión).
     const otmPct = leg.optionType === "put" ? (mv - K) / K : (K - mv) / K;
-    if (otmPct > 0.03) warnings.push({ type: "valor_mercado_incoherente", optionId: o.id, ticker: o.ticker, date: s.date, strike: K, text: `${o.ticker} ${s.date}: el precio de mercado guardado (${mv}) no cuadra con una asignación de ${leg.optionType} ${K}; revísalo.` });
+    if (otmPct > 0.03) warnings.push({ type: "valor_mercado_incoherente", optionId: o.id, ticker: o.ticker, date: s.date, strike: K, text: `${o.ticker} ${s.date}: el precio de mercado guardado (${fmtEs(mv)}) no cuadra con una asignación de ${leg.optionType} ${fmtEs(K, 4)}; revísalo.` });
     if (leg.action === "sell" && leg.optionType === "put") result = (leg.price - Math.max(0, K - mv)) * shares;
     else if (leg.action === "sell" && leg.optionType === "call") result = (leg.price - Math.max(0, mv - K)) * shares;
     else if (leg.action === "buy" && leg.optionType === "call") result = (Math.max(0, mv - K) - leg.price) * shares;
@@ -160,7 +162,7 @@ export function computeFiscal(trades, opts = {}) {
     const intrinsic = result - (leg.action === "sell" ? premium : -premium);
     const eur = premiumEur + toEur(intrinsic, o.currency, s.date) - toEur(openComm, o.currency, o.date);
     pushEvent({ date: s.date, kind: "opcion_asignada", ticker: o.ticker, optionId: o.id,
-      desc: `${leg.action === "sell" ? "Venta" : "Compra"} ${leg.optionType} ${K} asignada · mercado ${mv}`,
+      desc: `${leg.action === "sell" ? "Venta" : "Compra"} ${leg.optionType} ${fmtEs(K, 4)} asignada · mercado ${fmtEs(mv)}`,
       native: result - openComm, currency: o.currency, eur });
     fiscalPriceByStockId[s.id] = mv;
   }
@@ -193,7 +195,7 @@ export function computeFiscal(trades, opts = {}) {
     nativeTotal -= comm + closeComm;
     eurTotal -= toEur(comm, o.currency, o.date) + toEur(closeComm, o.currency, closeDate);
     pushEvent({ date: closeDate, kind: o.status === "rolled" ? "opcion_rolada" : "opcion_cerrada", ticker: o.ticker, optionId: o.id,
-      desc: legs.map((l) => `${l.action === "sell" ? "V" : "C"} ${l.optionType} ${l.strike}`).join(" / "),
+      desc: legs.map((l) => `${l.action === "sell" ? "V" : "C"} ${l.optionType} ${fmtEs(l.strike, 4)}`).join(" / "),
       native: nativeTotal, currency: o.currency, eur: eurTotal });
   }
 
@@ -331,7 +333,7 @@ export function computeFiscal(trades, opts = {}) {
   for (const s of sales) {
     const computable = s.eur - (s.deferredEur || 0);
     pushEvent({ date: s.date, kind: s.short ? "corto" : "venta_acciones", ticker: s.ticker, saleId: s.id,
-      desc: `${s.qty} acc.${s.deferredEur ? ` · aplazada ${(s.deferredEur).toFixed(2)} €` : ""}`,
+      desc: `${fmtEs(s.qty, 4)} acc.${s.deferredEur ? ` · aplazada ${fmtEs(s.deferredEur, 2, 2)} €` : ""}`,
       native: s.native - (s.deferredNative || 0), currency: s.currency, eur: computable, grossEur: s.eur, deferredEur: s.deferredEur || 0 });
   }
   for (const r of releases) {
