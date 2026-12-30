@@ -127,7 +127,7 @@ export function parseIbkrStatement(text) {
         // la asignación de la opción correspondiente; importarlas aquí las duplicaría.
         if (codes.includes("A") || codes.includes("Ex")) { skippedAssignmentRows++; continue; }
         if (!row["Símbolo"]) continue;
-        stocks.push({ date, ticker: row["Símbolo"], qty: Math.abs(qty), price: Math.abs(price), action: qty >= 0 ? "buy" : "sell", commission, currency: row["Divisa"] || "USD" });
+        stocks.push({ date, ticker: row["Símbolo"], qty: Math.abs(qty), price: Math.abs(price), action: qty >= 0 ? "buy" : "sell", commission, currency: row["Divisa"] || "USD", time: timeRaw || "00:00:00", codes });
       } else if (category.startsWith("Opciones")) {
         const sym = parseOptionSymbol(row["Símbolo"]);
         if (!sym) continue;

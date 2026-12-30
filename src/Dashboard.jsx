@@ -3,7 +3,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
-import { Plus, X, Trash2, CheckCircle2, RotateCcw, LogOut, LayoutDashboard, Briefcase, Wallet, ListOrdered, Menu, Percent, TrendingUp, Search, Settings, Upload, AlertTriangle, RefreshCw, FlaskConical, Layers, PieChart, Shield, Timer, CalendarRange, Rocket, Target, ChevronDown, ChevronRight, Coins, Landmark } from "lucide-react";
+import { Zap, Plus, X, Trash2, CheckCircle2, RotateCcw, LogOut, LayoutDashboard, Briefcase, Wallet, ListOrdered, Menu, Percent, TrendingUp, Search, Settings, Upload, AlertTriangle, RefreshCw, FlaskConical, Layers, PieChart, Shield, Timer, CalendarRange, Rocket, Target, ChevronDown, ChevronRight, Coins, Landmark } from "lucide-react";
 import Analysis from "./Analysis";
 import Experiment from "./Experiment";
 import { parseIbkrStatement, planOptionImport } from "./ibkrImport";
@@ -17,6 +17,8 @@ import IronCondorExperiment from "./IronCondorExperiment";
 import DisruptiveExperiment from "./DisruptiveExperiment";
 import Fiscal from "./Fiscal";
 import Summary from "./Summary";
+import DayTrading, { saveDayTrades } from "./DayTrading";
+import { buildDayTrades } from "./daytrades";
 import { supabase } from "./supabaseClient";
 const fmtDec = (n, d = 2) => Number(n).toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -1514,6 +1516,7 @@ export default function Dashboard({ session }) {
             { id: "fiscal", label: "Fiscal (Hacienda)", icon: Landmark },
             { id: "cash", label: "Cuenta de efectivo", icon: Wallet },
             { id: "dividends", label: "Dividendos", icon: Coins },
+            { id: "daytrading", label: "Day trading", icon: Zap },
             { id: "trades", label: "Trades", icon: ListOrdered },
             { id: "analysis", label: "Análisis", icon: Search },
             { id: "experiment", label: "Experimento", icon: FlaskConical },
@@ -2178,6 +2181,7 @@ export default function Dashboard({ session }) {
         )}
 
         {view === "fiscal" && <Fiscal trades={trades} prices={prices} onTradesChanged={loadAll} />}
+        {view === "daytrading" && <DayTrading session={session} />}
         {view === "analysis" && <Analysis session={session} />}
         {view === "experiment" && <Experiment session={session} />}
         {view === "options-experiment" && <OptionsExperiment session={session} />}
@@ -2215,6 +2219,7 @@ export default function Dashboard({ session }) {
           onImportStock={addTrade}
           onImportOptions={importOptionOps}
           onImportSnapshot={importSnapshot}
+          onImportDayTrades={(list) => saveDayTrades(userId, list).catch((e) => setError(e.message))}
         />
       )}
       {closingTrade && (
@@ -2777,7 +2782,7 @@ function SortTh({ label, k, sort, setSort }) {
   );
 }
 
-function ImportModal({ onCancel, existingTrades, existingDividends, existingCashTx, onImportCash, onImportDividend, onImportStock, onImportOptions, onImportSnapshot }) {
+function ImportModal({ onCancel, existingTrades, existingDividends, existingCashTx, onImportCash, onImportDividend, onImportStock, onImportOptions, onImportSnapshot, onImportDayTrades }) {
   const [parsed, setParsed] = useState(null); // { cash, dividends, stocks, options, skippedAssignmentRows }
   const [plan, setPlan] = useState(null); // { ops, summary } de las opciones
   const [checkedOps, setCheckedOps] = useState({});
@@ -2853,6 +2858,7 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
       await onImportStock({ type: "stock", ticker: s.ticker, date: s.date, qty: s.qty, price: s.price, action: s.action, commission: s.commission, currency: s.currency, notes: "Importado de IBKR" });
     }
     // Valor liquidativo final del extracto: sirve de punto de anclaje real para la rentabilidad (TWR/TAE)
+    if (onImportDayTrades) await onImportDayTrades(buildDayTrades(parsed));
     if (parsed.nav && onImportSnapshot) await onImportSnapshot({ date: parsed.nav.date, value: parsed.nav.value, currency: parsed.nav.currency, notes: "Valor liquidativo IBKR (importado)", cash: parsed.nav.cash });
     let failed = [];
     if (selectedOps.length > 0) {

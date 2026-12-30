@@ -182,6 +182,9 @@ const STUDIES = [
   { view: "rd-experiment", name: "Riesgo definido", table: "rdexp_exits", ops: "rdexp_trades" },
 ];
 
+// acierto de una posición cerrada: en opciones vendidas, recomprar por menos de lo cobrado
+const won = (p, x) => (p === "ccexp" ? Number(x.exit_debit) < Number(x.premium) : p === "optexp" ? Number(x.exit_debit) < Number(x.credit) : Number(x.exit_price) > Number(x.entry_price));
+
 async function loadPortfolio(e) {
   let q = supabase.from(`${e.p}_snapshots`).select("*").order("date", { ascending: false }).limit(1);
   if (e.book) q = q.eq("book", e.book);
@@ -189,14 +192,14 @@ async function loadPortfolio(e) {
   const [cfg, snap, ops, cap] = await Promise.all([
     supabase.from(`${e.p}_config`).select("*").maybeSingle(),
     q,
-    supabase.from(opsTable).select("exit_date"),
+    supabase.from(opsTable).select("*"),
     e.p === "optexp" ? supabase.from("optexp_capital").select("amount") : Promise.resolve({ data: [] }),
   ]);
   const c = cfg.data, s = snap.data?.[0], o = ops.data || [];
   const capital = Number(c?.start_capital || 0) + (cap.data || []).reduce((a, x) => a + Number(x.amount), 0);
   const ret = s && capital > 0 ? (Number(s[e.value || "portfolio_value"]) / capital - 1) * 100 : null;
   const spy = s && Number(c?.spy_start) ? (Number(s.spy_price) / Number(c.spy_start) - 1) * 100 : null;
-  return { ...e, ret, spy, date: s?.date, open: o.filter((x) => !x.exit_date).length, closed: o.filter((x) => x.exit_date).length };
+  return { ...e, ret, spy, date: s?.date, open: o.filter((x) => !x.exit_date).length, closed: o.filter((x) => x.exit_date).length, wins: o.filter((x) => x.exit_date && won(e.p, x)).length };
 }
 
 async function loadStudy(e) {
@@ -211,8 +214,8 @@ async function loadStudy(e) {
   const books = {};
   rows.forEach((r) => {
     if (r.pnl == null) return;
-    const b = books[r.book] || (books[r.book] = { book: r.book, n: 0, pnl: 0 });
-    b.n += 1; b.pnl += Number(r.pnl);
+    const b = books[r.book] || (books[r.book] = { book: r.book, n: 0, pnl: 0, wins: 0 });
+    b.n += 1; b.pnl += Number(r.pnl); if (Number(r.pnl) > 0) b.wins += 1;
   });
   // con menos de 5 cierres una variante no se puede comparar
   const best = Object.values(books).filter((b) => b.n >= 5).sort((a, b) => b.pnl - a.pnl)[0];
@@ -236,13 +239,14 @@ function Experiments({ onOpen }) {
         <>
           <div className="table-wrap summary-table">
             <table>
-              <thead><tr><th>Cartera</th><th>Abiertas</th><th>Cerradas</th><th>Resultado</th><th>S&P 500</th><th>Diferencia</th><th>Dato a</th></tr></thead>
+              <thead><tr><th>Cartera</th><th>Abiertas</th><th>Cerradas</th><th>Aciertos</th><th>Resultado</th><th>S&P 500</th><th>Diferencia</th><th>Dato a</th></tr></thead>
               <tbody>
                 {data.portfolios.map((e) => (
                   <tr key={e.view} onClick={() => onOpen(e.view)} style={{ cursor: "pointer" }}>
                     <td style={{ fontWeight: 500 }}>{e.name}</td>
                     <td className="mono">{e.open}</td>
                     <td className="mono">{e.closed}</td>
+                    <td className="mono">{e.closed ? `${n0((e.wins / e.closed) * 100)}%` : "—"}</td>
                     <td className="mono" style={{ color: color(e.ret) }}>{signPct(e.ret)}</td>
                     <td className="mono">{signPct(e.spy)}</td>
                     <td className="mono" style={{ color: color(e.ret == null || e.spy == null ? null : e.ret - e.spy) }}>{e.ret == null || e.spy == null ? "—" : `${e.ret - e.spy >= 0 ? "+" : ""}${n0(e.ret - e.spy, 1)} pp`}</td>
@@ -255,7 +259,7 @@ function Experiments({ onOpen }) {
           <div className="card-sub" style={{ margin: "6px 0 14px" }}>Según el último valor guardado de cada experimento, sin contar dividendos.</div>
           <div className="table-wrap summary-table">
             <table>
-              <thead><tr><th>Estudio de opciones sobre índices</th><th>Operaciones</th><th>Variantes</th><th>Mejor variante (5+ cierres)</th><th>Su resultado</th></tr></thead>
+              <thead><tr><th>Estudio de opciones sobre índices</th><th>Operaciones</th><th>Variantes</th><th>Mejor variante (5+ cierres)</th><th>Sus aciertos</th><th>Su resultado</th></tr></thead>
               <tbody>
                 {data.studies.map((e) => (
                   <tr key={e.view} onClick={() => onOpen(e.view)} style={{ cursor: "pointer" }}>
@@ -263,6 +267,7 @@ function Experiments({ onOpen }) {
                     <td className="mono">{e.ops}</td>
                     <td className="mono">{e.books}</td>
                     <td className="mono">{e.best ? e.best.book : "—"}</td>
+                    <td className="mono">{e.best ? `${n0((e.best.wins / e.best.n) * 100)}% de ${e.best.n}` : "—"}</td>
                     <td className="mono" style={{ color: color(e.best?.pnl) }}>{e.best ? `${e.best.pnl >= 0 ? "+" : ""}${n0(e.best.pnl)} $` : "—"}</td>
                   </tr>
                 ))}
