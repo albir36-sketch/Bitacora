@@ -62,7 +62,7 @@ export function parseIbkrStatement(text) {
   const cashSettlements = [];
   let skippedAssignmentRows = 0;
   let seq = 0;
-  let periodEnd = null, navFinal = null, baseCurrency = "EUR";
+  let periodEnd = null, navFinal = null, navCash = null, baseCurrency = "EUR";
   const MESES = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
   for (const line of lines) {
     const cols = parseCsvLine(line);
@@ -86,6 +86,8 @@ export function parseIbkrStatement(text) {
       if (mes) periodEnd = `${m[3]}-${String(mes).padStart(2, "0")}-${String(m[2]).padStart(2, "0")}`;
     } else if (section === "Información sobre la cuenta" && (row["Nombre del campo"] || "").trim() === "Divisa base") {
       baseCurrency = (row["Valor del campo"] || "EUR").trim();
+    } else if (section === "Valor liquidativo" && (row["Clase de activo"] || "").trim() === "Efectivo") {
+      navCash = ibkrNum(row["Actual (total)"]);
     } else if (section === "Cambio en NAV" && (row["Nombre del campo"] || "").trim() === "Valor final") {
       navFinal = ibkrNum(row["Valor del campo"]);
     } else if (section === "Opción de liquidación en efectivo") {
@@ -133,7 +135,7 @@ export function parseIbkrStatement(text) {
       }
     }
   }
-  const nav = periodEnd && navFinal != null ? { date: periodEnd, value: navFinal, currency: baseCurrency } : null;
+  const nav = periodEnd && navFinal != null ? { date: periodEnd, value: navFinal, currency: baseCurrency, cash: navCash } : null;
   return { cash, dividends, stocks, options, skippedAssignmentRows, nav, cashSettlements };
 }
 

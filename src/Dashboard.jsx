@@ -16,6 +16,7 @@ import RiskDefinedExperiment from "./RiskDefinedExperiment";
 import IronCondorExperiment from "./IronCondorExperiment";
 import DisruptiveExperiment from "./DisruptiveExperiment";
 import Fiscal from "./Fiscal";
+import Summary from "./Summary";
 import { supabase } from "./supabaseClient";
 const fmtDec = (n, d = 2) => Number(n).toLocaleString("es-ES", { useGrouping: "always", minimumFractionDigits: d, maximumFractionDigits: d });
 
@@ -510,7 +511,7 @@ export default function Dashboard({ session }) {
       setPrices(pMap);
       setCashTx((cashRows || []).map((r) => ({ id: r.id, date: r.date, type: r.type, amount: Number(r.amount), notes: r.notes, currency: r.currency || "USD" })));
       setDividends((divRows || []).map((r) => ({ id: r.id, ticker: r.ticker, date: r.date, amount: Number(r.amount), notes: r.notes, currency: r.currency || "USD" })));
-      setSnapshots((snapRows || []).map((r) => ({ id: r.id, date: r.date, value: Number(r.value), currency: r.currency || "USD", notes: r.notes })));
+      setSnapshots((snapRows || []).map((r) => ({ id: r.id, date: r.date, value: Number(r.value), currency: r.currency || "USD", notes: r.notes, cash: r.cash == null ? null : Number(r.cash) })));
     } catch (e) {
       setError(e.message || "No se pudieron cargar los datos.");
     }
@@ -796,11 +797,15 @@ export default function Dashboard({ session }) {
   // Desde el import de IBKR: guarda el valor liquidativo final del extracto como punto de anclaje,
   // salvo que ya haya un valor guardado esa misma fecha.
   async function importSnapshot(data) {
-    if (snapshots.some((x) => x.date === data.date)) return;
-    const row = { user_id: userId, account_id: accountId, date: data.date, value: data.value, currency: data.currency || "EUR", notes: data.notes || null };
-    const { data: inserted, error: err } = await supabase.from("account_snapshots").insert(row).select().single();
+    const existing = snapshots.find((x) => x.date === data.date);
+    const fields = { value: data.value, currency: data.currency || "EUR", notes: data.notes || null, ...(data.cash != null ? { cash: data.cash } : {}) };
+    const query = existing
+      ? supabase.from("account_snapshots").update(fields).eq("id", existing.id)
+      : supabase.from("account_snapshots").insert({ user_id: userId, account_id: accountId, date: data.date, ...fields });
+    const { data: saved, error: err } = await query.select().single();
     if (err) { setError(err.message); return; }
-    setSnapshots((prev) => [...prev, { id: inserted.id, date: inserted.date, value: Number(inserted.value), currency: inserted.currency || "EUR", notes: inserted.notes }]);
+    const row = { id: saved.id, date: saved.date, value: Number(saved.value), currency: saved.currency || "EUR", notes: saved.notes, cash: saved.cash == null ? null : Number(saved.cash) };
+    setSnapshots((prev) => [...prev.filter((x) => x.id !== row.id), row]);
   }
 
   async function deleteSnapshot(id) {
@@ -912,6 +917,25 @@ export default function Dashboard({ session }) {
   const optionUnrealized = openOptions.reduce((s, t) => s + fx(unrealizedOptionPnL(t, markPrices) || 0, t.currency), 0);
 
   const dividendsTotal = dividends.reduce((s, d) => s + fx(d.amount, d.currency), 0);
+
+  // ---------- portada: opciones que vencen pronto y posiciones que más ganan/pierden ----------
+  const expiringOptions = (() => {
+    const now = localDateStr(new Date());
+    const limit = localDateStr(new Date(Date.now() + 7 * 86400000));
+    return openOptions.map((t) => {
+      const expiration = (t.legs || []).map((l) => legExpiration(t, l)).filter(Boolean).sort()[0];
+      return expiration && expiration <= limit ? { id: t.id, ticker: t.ticker, expiration, overdue: expiration < now,
+        legs: (t.legs || []).map((l) => `${l.action === "sell" ? "V" : "C"} ${l.optionType} ${l.strike.toLocaleString("es-ES")}`).join(" / ") } : null;
+    }).filter(Boolean).sort((a, b) => a.expiration.localeCompare(b.expiration));
+  })();
+  const topMovers = (() => {
+    const rows = openPositions.filter((p) => prices[p.ticker] != null && p.avgCost > 0)
+      .map((p) => ({ ticker: p.ticker, currency: p.currency, pnl: (prices[p.ticker] - p.avgCost) * p.shares, pct: (prices[p.ticker] / p.avgCost - 1) * 100 }))
+      .sort((a, b) => fx(b.pnl, b.currency) - fx(a.pnl, a.currency));
+    const up = rows.filter((r) => r.pnl > 0).slice(0, 3);
+    const down = rows.filter((r) => r.pnl < 0).slice(-3).reverse();
+    return [...up, ...down];
+  })();
 
   // ---------- dividendos: detalle, resumen por año y por empresa ----------
   const { divDetail, divByYear, divByTicker } = useMemo(() => {
@@ -1107,8 +1131,15 @@ export default function Dashboard({ session }) {
   const depositsIn = ownTx.filter((c) => c.type === "deposit").reduce((s, c) => s + fx(c.amount, c.currency), 0);
   const withdrawalsOut = ownTx.filter((c) => c.type !== "deposit").reduce((s, c) => s + fx(c.amount, c.currency), 0);
   const contributed = depositsIn - withdrawalsOut;
-  const adjustments = netDeposits - contributed;
-  const totalReturnPct = contributed > 0 ? (totalPnL / contributed) * 100 : null;
+  const sortedSnaps = [...snapshots].sort((a, b) => a.date.localeCompare(b.date));
+  const firstSnap = sortedSnaps[0];
+  const lastSnap = sortedSnaps[sortedSnaps.length - 1];
+  const initialValue = firstSnap ? fx(firstSnap.value, firstSnap.currency) : 0;
+  const realValue = lastSnap ? fx(lastSnap.value, lastSnap.currency) : 0;
+  // solo lo ingresado/retirado después del primer saldo conocido (lo anterior ya va dentro de él)
+  const movedSince = (to) => ownTx.filter((c) => (!firstSnap || c.date > firstSnap.date) && (!to || c.date <= to)).reduce((s, c) => s + fx(c.type === "deposit" ? c.amount : -c.amount, c.currency), 0);
+  const capitalIn = initialValue + movedSince();
+  const capitalAtSnap = initialValue + movedSince(lastSnap?.date);
 
   // serie de depósitos netos acumulados en el tiempo (convertidos a la divisa de totales), para
   // saber el capital aportado "a fecha de"
@@ -1509,50 +1540,11 @@ export default function Dashboard({ session }) {
           {error && <div className="error-banner">{error}</div>}
 
         {view === "dashboard" && (
-        <>
-        {combinedTotal && combinedTotal.breakdown.length > 0 && (
-          <div className="panel" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10 }}>
-            <div>
-              <div className="card-label">Patrimonio total (convertido a {currency})</div>
-              <div className="card-value big" style={{ color: "var(--gold)" }}>{fmt(combinedTotal.total)}</div>
-              <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
-                {combinedTotal.breakdown.map((b, i) => (
-                  <span key={b.code}>
-                    {i > 0 && " + "}
-                    {b.value.toLocaleString("es-ES", { useGrouping: "always", maximumFractionDigits: 0 })} {currencySymbol(b.code)}
-                  </span>
-                ))}
-                {fxLoading && " · actualizando tasas…"}
-              </div>
-            </div>
-            {fxError && <div className="error-banner" style={{ margin: 0 }}>{fxError}</div>}
-          </div>
-        )}
-        <div className="cards">
-          <div className="card">
-            <div className="card-label">P&L Realizado</div>
-            <div className="card-value" style={{ color: realizedTotal >= 0 ? "var(--gain)" : "var(--loss)" }}>{fmt(realizedTotal)}</div>
-            <div className="card-sub">trades cerrados + dividendos</div>
-          </div>
-          <div className="card" style={{ opacity: openPositions.length === 0 ? 0.6 : 1 }}>
-            <div className="card-label">P&L No Realizado</div>
-            <div className="card-value" style={{ color: unrealizedTotal >= 0 ? "var(--gain)" : "var(--loss)" }}>{fmt(unrealizedTotal)}</div>
-            <div className="card-sub">posiciones abiertas</div>
-          </div>
-          <div className="card">
-            <div className="card-label">P&L Total</div>
-            <div className="card-value big" style={{ color: totalPnL >= 0 ? "var(--gain)" : "var(--loss)" }}>{fmt(totalPnL)}</div>
-            <div className="card-sub">realizado + no realizado</div>
-          </div>
-          <div className="card">
-            <div className="card-label">Win Rate</div>
-            <div className="card-value" style={{ color: winRate == null ? "var(--muted)" : winRate >= 60 ? "var(--gain)" : winRate >= 40 ? "var(--gold)" : "var(--loss)" }}>
-              {winRate == null ? "—" : `${fmtDec(winRate, 0)}%`}
-            </div>
-            <div className="card-sub">{wins}/{closedForWinRate.length} ganadores</div>
-          </div>
-        </div>
-        </>
+          <>
+          {fxError && <div className="error-banner">{fxError}</div>}
+          <Summary snapshots={snapshots} cashTx={cashTx} dividends={dividends} fx={fx} fmt={fmt} fmtCur={fmtCur}
+            expiring={expiringOptions} movers={topMovers} onOpen={setView} />
+          </>
         )}
 
         {view === "cash" && (
@@ -1565,21 +1557,21 @@ export default function Dashboard({ session }) {
 
           <div className="cards" style={{ marginBottom: 16 }}>
             <div className="card">
-              <div className="card-label">Aportado Neto</div>
-              <div className="card-value">{fmt(contributed)}</div>
-              <div className="card-sub">ingresado {fmt(depositsIn)} − retirado {fmt(withdrawalsOut)}</div>
+              <div className="card-label">Capital puesto</div>
+              <div className="card-value">{fmt(capitalIn)}</div>
+              <div className="card-sub">{firstSnap ? `${fmt(initialValue)} que ya había a ${firstSnap.date.split("-").reverse().join("/")} + ` : ""}ingresado {fmt(depositsIn)} − retirado {fmt(withdrawalsOut)}</div>
             </div>
             <div className="card">
               <div className="card-label">Valor de Cuenta</div>
-              <div className="card-value big" style={{ color: accountValue >= contributed ? "var(--gain)" : "var(--loss)" }}>{fmt(accountValue)}</div>
-              <div className="card-sub">aportado + P&L total {adjustments >= 0 ? "+" : "−"} {fmt(Math.abs(adjustments))} de comisiones, retenciones e intereses</div>
+              <div className="card-value big" style={{ color: "var(--gold)" }}>{lastSnap ? fmt(realValue) : "—"}</div>
+              <div className="card-sub">{lastSnap ? `saldo de IBKR a ${lastSnap.date.split("-").reverse().join("/")}` : "importa un informe de IBKR"}</div>
             </div>
             <div className="card">
-              <div className="card-label">Rendimiento Total</div>
-              <div className="card-value" style={{ color: totalReturnPct == null ? "var(--muted)" : totalReturnPct >= 0 ? "var(--gain)" : "var(--loss)" }}>
-                {totalReturnPct == null ? "—" : `${totalReturnPct >= 0 ? "+" : ""}${fmtDec(totalReturnPct, 1)}%`}
+              <div className="card-label">Ganancia Total</div>
+              <div className="card-value" style={{ color: !lastSnap ? "var(--muted)" : realValue >= capitalAtSnap ? "var(--gain)" : "var(--loss)" }}>
+                {lastSnap ? fmt(realValue - capitalAtSnap) : "—"}
               </div>
-              <div className="card-sub">sobre lo aportado</div>
+              <div className="card-sub">{lastSnap && capitalAtSnap > 0 ? `${fmtDec(((realValue - capitalAtSnap) / capitalAtSnap) * 100, 1)}% sobre el capital puesto` : ""}</div>
             </div>
           </div>
 
@@ -1603,19 +1595,6 @@ export default function Dashboard({ session }) {
               <div className="card-sub">sobre capital al inicio del periodo</div>
             </div>
           </div>
-
-          {accountValueChart.length > 0 && (
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={accountValueChart}>
-                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="i" tick={{ fill: "#7E8CA6", fontSize: 11 }} axisLine={{ stroke: "#20304C" }} tickLine={false} />
-                <YAxis tick={{ fill: "#7E8CA6", fontSize: 11 }} axisLine={{ stroke: "#20304C" }} tickLine={false} tickFormatter={fmtCompact} width={60} />
-                <ReferenceLine y={0} stroke="#20304C" />
-                <Tooltip contentStyle={{ background: "#0E1626", border: "1px solid #20304C", borderRadius: 6, fontSize: 12 }} formatter={(v) => [fmt(v), "Valor de cuenta"]} labelFormatter={(_, p) => p?.[0]?.payload?.date || ""} />
-                <Line type="monotone" dataKey="valor" stroke="#34D399" strokeWidth={2} dot={{ r: 3, fill: "#34D399" }} />
-              </LineChart>
-            </ResponsiveContainer>
-          )}
 
           <div style={{ marginTop: 16 }}>
             <div className="field-label" style={{ marginBottom: 8 }}>Movimientos de efectivo</div>
@@ -1671,7 +1650,7 @@ export default function Dashboard({ session }) {
         </>
         )}
 
-        {view === "dashboard" && (
+        {view === "gains" && (
         <>
         <div className="panel">
           <div className="panel-head">
@@ -2874,7 +2853,7 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
       await onImportStock({ type: "stock", ticker: s.ticker, date: s.date, qty: s.qty, price: s.price, action: s.action, commission: s.commission, currency: s.currency, notes: "Importado de IBKR" });
     }
     // Valor liquidativo final del extracto: sirve de punto de anclaje real para la rentabilidad (TWR/TAE)
-    if (parsed.nav && onImportSnapshot) await onImportSnapshot({ date: parsed.nav.date, value: parsed.nav.value, currency: parsed.nav.currency, notes: "Valor liquidativo IBKR (importado)" });
+    if (parsed.nav && onImportSnapshot) await onImportSnapshot({ date: parsed.nav.date, value: parsed.nav.value, currency: parsed.nav.currency, notes: "Valor liquidativo IBKR (importado)", cash: parsed.nav.cash });
     let failed = [];
     if (selectedOps.length > 0) {
       const base = n;

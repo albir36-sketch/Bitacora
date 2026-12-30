@@ -136,3 +136,5 @@ tbody td { padding: 8px 10px 8px 0; border-top: 1px solid var(--border); }
   }
   .sidebar-overlay.open { display: block; }
 }
+
+.summary-table td.mono { white-space: nowrap; }
