@@ -460,7 +460,7 @@ export default function Dashboard({ session }) {
       setFxError("");
       try {
         const others = CURRENCIES.map((c) => c.code).filter((c) => c !== currency);
-        const res = await fetch(`https://api.frankfurter.app/latest?base=${currency}&symbols=${others.join(",")}`);
+        const res = await fetch(`https://api.frankfurter.dev/v1/latest?base=${currency}&symbols=${others.join(",")}`);
         if (!res.ok) throw new Error("No se pudieron obtener las tasas de cambio.");
         const data = await res.json();
         if (!cancelled) setFxRates({ [currency]: 1, ...data.rates });
@@ -1101,7 +1101,14 @@ export default function Dashboard({ session }) {
   // ---------- cuenta de efectivo ----------
   const netDeposits = cashTx.reduce((s, c) => s + fx(c.type === "deposit" ? c.amount : -c.amount, c.currency), 0);
   const accountValue = netDeposits + totalPnL;
-  const totalReturnPct = netDeposits > 0 ? (totalPnL / netDeposits) * 100 : null;
+  // Aportaciones de verdad: sin las líneas de tarifas, retenciones, intereses y ajustes (esas sí cuentan en el valor de la cuenta).
+  const isAdjustmentTx = (c) => /^(Tarifas de cuenta|Retenciones de impuestos|Intereses netos|Ajustes de comisión|ADJUSTMENT)/i.test(c.notes || "");
+  const ownTx = cashTx.filter((c) => !isAdjustmentTx(c));
+  const depositsIn = ownTx.filter((c) => c.type === "deposit").reduce((s, c) => s + fx(c.amount, c.currency), 0);
+  const withdrawalsOut = ownTx.filter((c) => c.type !== "deposit").reduce((s, c) => s + fx(c.amount, c.currency), 0);
+  const contributed = depositsIn - withdrawalsOut;
+  const adjustments = netDeposits - contributed;
+  const totalReturnPct = contributed > 0 ? (totalPnL / contributed) * 100 : null;
 
   // serie de depósitos netos acumulados en el tiempo (convertidos a la divisa de totales), para
   // saber el capital aportado "a fecha de"
@@ -1559,13 +1566,13 @@ export default function Dashboard({ session }) {
           <div className="cards" style={{ marginBottom: 16 }}>
             <div className="card">
               <div className="card-label">Aportado Neto</div>
-              <div className="card-value">{fmt(netDeposits)}</div>
-              <div className="card-sub">depósitos − retiros</div>
+              <div className="card-value">{fmt(contributed)}</div>
+              <div className="card-sub">ingresado {fmt(depositsIn)} − retirado {fmt(withdrawalsOut)}</div>
             </div>
             <div className="card">
               <div className="card-label">Valor de Cuenta</div>
-              <div className="card-value big" style={{ color: accountValue >= netDeposits ? "var(--gain)" : "var(--loss)" }}>{fmt(accountValue)}</div>
-              <div className="card-sub">aportado + P&L total</div>
+              <div className="card-value big" style={{ color: accountValue >= contributed ? "var(--gain)" : "var(--loss)" }}>{fmt(accountValue)}</div>
+              <div className="card-sub">aportado + P&L total {adjustments >= 0 ? "+" : "−"} {fmt(Math.abs(adjustments))} de comisiones, retenciones e intereses</div>
             </div>
             <div className="card">
               <div className="card-label">Rendimiento Total</div>
