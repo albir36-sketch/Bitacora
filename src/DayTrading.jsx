@@ -124,7 +124,12 @@ export default function DayTrading({ session }) {
   rows = sortRows(rows, sort, { key: (r) => r.order ?? r.key, n: (r) => r.n, winRate: (r) => r.winRate, breakeven: (r) => r.breakeven, pnl: (r) => r.pnl, avgWin: (r) => r.avgWin, avgLoss: (r) => r.avgLoss, onRisk: (r) => r.onRisk });
 
   let acc = 0;
-  const chart = list.map((t, i) => ({ i: i + 1, date: t.date, total: Math.round((acc += t.pnl)) }));
+  const chart = list.map((t) => ({ t: new Date(t.open_at).getTime(), date: t.date, total: Math.round((acc += t.pnl)) }));
+  // con un año elegido, el eje va de enero a diciembre aunque haya meses sin operaciones
+  const isYear = /^\d{4}$/.test(period);
+  const domain = isYear ? [Date.UTC(period, 0, 1), Date.UTC(period, 11, 31)] : ["dataMin", "dataMax"];
+  const ticks = isYear ? MONTHS.map((_, m) => Date.UTC(period, m, 1)) : undefined;
+  const tickLabel = (t) => { const x = new Date(t); return isYear ? MONTHS[x.getUTCMonth()] : `${MONTHS[x.getUTCMonth()]} ${String(x.getUTCFullYear()).slice(2)}`; };
   const ops = sortRows([...list].reverse(), sortOps, { date: (t) => t.open_at, underlying: (t) => t.underlying, strategy: (t) => t.strategy, dur: minutes, pnl: (t) => t.pnl, pct: (t) => (t.risk > 0 ? t.pnl / t.risk : null), tag: (t) => t.tag || "" });
 
   const options = (f) => [...new Set(usable.map(f))].sort();
@@ -190,15 +195,15 @@ export default function DayTrading({ session }) {
           </div>
 
           <div className="panel">
-            <div className="panel-head"><div className="panel-title">Resultado acumulado, operación a operación</div></div>
+            <div className="panel-head"><div className="panel-title">Resultado acumulado en el tiempo</div></div>
             <ResponsiveContainer width="100%" height={240}>
               <LineChart data={chart} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" vertical={false} />
-                <XAxis dataKey="i" tick={{ fill: "#7E8CA6", fontSize: 11 }} tickLine={false} minTickGap={30} />
+                <XAxis dataKey="t" type="number" domain={domain} ticks={ticks} tickFormatter={tickLabel} tick={{ fill: "#7E8CA6", fontSize: 11 }} tickLine={false} minTickGap={isYear ? 5 : 30} />
                 <YAxis tick={{ fill: "#7E8CA6", fontSize: 11 }} tickLine={false} width={60} tickFormatter={(v) => n0(v)} />
                 <ReferenceLine y={0} stroke="#20304C" />
-                <Tooltip contentStyle={{ background: "#0E1626", border: "1px solid #20304C", borderRadius: 8, fontSize: 13 }} formatter={(v) => [usd(v), "Acumulado"]} labelFormatter={(i) => (chart[i - 1] ? dmy(chart[i - 1].date) : "")} />
-                <Line dataKey="total" stroke="#E8A33D" strokeWidth={2} dot={false} />
+                <Tooltip contentStyle={{ background: "#0E1626", border: "1px solid #20304C", borderRadius: 8, fontSize: 13 }} formatter={(v) => [usd(v), "Acumulado"]} labelFormatter={(t) => new Date(t).toLocaleDateString("es-ES", { timeZone: "Europe/Madrid" })} />
+                <Line type="stepAfter" dataKey="total" stroke="#E8A33D" strokeWidth={2} dot={false} />
               </LineChart>
             </ResponsiveContainer>
           </div>
