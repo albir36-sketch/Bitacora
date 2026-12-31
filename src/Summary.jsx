@@ -72,15 +72,14 @@ export default function Summary({ snapshots, cashTx, dividends, fx, fmt, fmtCur,
   const periodTable = (rows, first) => (
     <div className="table-wrap summary-table">
       <table>
-        <thead><tr><th>{first}</th><th>Valor al empezar</th><th>+ Aportado / retirado</th><th>+ Ganancia</th><th>= Valor al final</th><th>%</th><th>Dividendos (ya en la ganancia)</th></tr></thead>
+        <thead><tr><th>{first}</th><th>Aportado / retirado</th><th>Valor al final</th><th>Ganancia</th><th>%</th><th>Dividendos</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.y || r.name}>
               <td style={{ fontWeight: 500 }}>{r.y || r.name}</td>
-              <td className="mono">{fmt(r.start.v)}</td>
               <td className="mono">{Math.abs(r.contrib) < 0.01 ? "—" : signed(r.contrib)}</td>
-              <td className="mono" style={{ color: color(r.gain) }}>{signed(r.gain)}</td>
               <td className="mono">{fmt(r.end.v)}</td>
+              <td className="mono" style={{ color: color(r.gain) }}>{signed(r.gain)}</td>
               <td className="mono" style={{ color: color(r.pct) }}>{signPct(r.pct)}</td>
               <td className="mono">{r.divs ? fmt(r.divs) : "—"}</td>
             </tr>
