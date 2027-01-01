@@ -143,7 +143,9 @@ export function computeFiscal(trades, opts = {}) {
         warnings.push({ type: "sin_valor_mercado", optionId: o.id, ticker: o.ticker, date: s.date, strike: leg.strike, text: `${o.ticker} ${s.date}: falta el precio de mercado del día de la asignación (strike ${fmtEs(leg.strike, 4)}).` });
       }
       const adj = leg.action === "sell" ? (assignedLegAction(leg) === "buy" ? -leg.price : leg.price) : (assignedLegAction(leg) === "buy" ? leg.price : -leg.price);
-      fiscalPriceByStockId[s.id] = leg.strike + adj;
+      // la comisión de la opción también se integra en las acciones
+      const commShare = shares > 0 ? openComm / shares : 0;
+      fiscalPriceByStockId[s.id] = leg.strike + adj + (assignedLegAction(leg) === "buy" ? commShare : -commShare);
       continue;
     }
     let result;
@@ -153,17 +155,21 @@ export function computeFiscal(trades, opts = {}) {
     // ejemplo, una serie ajustada por una escisión).
     const otmPct = leg.optionType === "put" ? (mv - K) / K : (K - mv) / K;
     if (otmPct > 0.03) warnings.push({ type: "valor_mercado_incoherente", optionId: o.id, ticker: o.ticker, date: s.date, strike: K, text: `${o.ticker} ${s.date}: el precio de mercado guardado (${fmtEs(mv)}) no cuadra con una asignación de ${leg.optionType} ${fmtEs(K, 4)}; revísalo.` });
-    if (leg.action === "sell" && leg.optionType === "put") result = (leg.price - Math.max(0, K - mv)) * shares;
-    else if (leg.action === "sell" && leg.optionType === "call") result = (leg.price - Math.max(0, mv - K)) * shares;
-    else if (leg.action === "buy" && leg.optionType === "call") result = (Math.max(0, mv - K) - leg.price) * shares;
-    else result = (Math.max(0, K - mv) - leg.price) * shares;
+    // La diferencia entre strike y mercado se cuenta también si el cierre quedó al otro lado del
+    // strike (ejercicio manual después del cierre): así las acciones y la opción suman lo cobrado.
+    if (leg.action === "sell" && leg.optionType === "put") result = (leg.price - (K - mv)) * shares;
+    else if (leg.action === "sell" && leg.optionType === "call") result = (leg.price - (mv - K)) * shares;
+    else if (leg.action === "buy" && leg.optionType === "call") result = ((mv - K) - leg.price) * shares;
+    else result = ((K - mv) - leg.price) * shares;
     // prima en euros al cambio de la apertura; el valor intrínseco, al de la asignación
     const premiumEur = toEur(leg.action === "sell" ? premium : -premium, o.currency, o.date);
     const intrinsic = result - (leg.action === "sell" ? premium : -premium);
     const eur = premiumEur + toEur(intrinsic, o.currency, s.date) - toEur(openComm, o.currency, o.date);
     pushEvent({ date: s.date, kind: "opcion_asignada", ticker: o.ticker, optionId: o.id,
       desc: `${leg.action === "sell" ? "Venta" : "Compra"} ${leg.optionType} ${fmtEs(K, 4)} asignada · mercado ${fmtEs(mv)}`,
-      native: result - openComm, currency: o.currency, eur });
+      native: result - openComm, currency: o.currency, eur,
+      openDate: o.date, qty: o.qty, strike: K, marketValue: mv, commNative: openComm,
+      inNative: leg.action === "sell" ? premium : intrinsic, outNative: leg.action === "sell" ? -intrinsic : premium });
     fiscalPriceByStockId[s.id] = mv;
   }
 
@@ -173,7 +179,7 @@ export function computeFiscal(trades, opts = {}) {
     if (!["closed", "rolled", "assigned"].includes(o.status)) continue;
     const legs = o.legs || [];
     const closeDate = o.closeDate || o.expiration || o.date;
-    let nativeTotal = 0, eurTotal = 0, nLegs = 0;
+    let nativeTotal = 0, eurTotal = 0, nLegs = 0, inNative = 0, outNative = 0;
     legs.forEach((leg, i) => {
       if (assignedLegKeys.has(`${o.id}:${i}`)) return;
       if (o.status === "assigned" && !(leg.closePrice > 0) && legs.length === 1) {
@@ -185,6 +191,7 @@ export function computeFiscal(trades, opts = {}) {
       const openFlow = sign * leg.price * shares;      // + cobrado / − pagado al abrir
       const closeFlow = -sign * cp * shares;           // − pagado / + cobrado al cerrar
       nativeTotal += openFlow + closeFlow;
+      for (const f of [openFlow, closeFlow]) if (f > 0) inNative += f; else outNative -= f;
       eurTotal += toEur(openFlow, o.currency, o.date) + toEur(closeFlow, o.currency, closeDate);
       nLegs++;
     });
@@ -196,7 +203,8 @@ export function computeFiscal(trades, opts = {}) {
     eurTotal -= toEur(comm, o.currency, o.date) + toEur(closeComm, o.currency, closeDate);
     pushEvent({ date: closeDate, kind: o.status === "rolled" ? "opcion_rolada" : "opcion_cerrada", ticker: o.ticker, optionId: o.id,
       desc: legs.map((l) => `${l.action === "sell" ? "V" : "C"} ${l.optionType} ${fmtEs(l.strike, 4)}`).join(" / "),
-      native: nativeTotal, currency: o.currency, eur: eurTotal });
+      native: nativeTotal, currency: o.currency, eur: eurTotal,
+      openDate: o.date, qty: o.qty, commNative: comm + closeComm, inNative, outNative });
   }
 
   // 3) Acciones: FIFO con valores fiscales en euros
@@ -218,7 +226,8 @@ export function computeFiscal(trades, opts = {}) {
         const take = Math.min(sh.qty, qty);
         const costEur = toEur((px + commPerShare) * take, t.currency, t.date);
         const eur = sh.eurPerShare * take - costEur;
-        sales.push({ id: t.id, date: t.date, ticker: tk, qty: take, eur, native: (sh.price - px - commPerShare) * take - sh.commPerShare * take, currency: t.currency, consumed: [], short: true });
+        sales.push({ id: t.id, date: t.date, ticker: tk, qty: take, eur, native: (sh.price - px - commPerShare) * take - sh.commPerShare * take, currency: t.currency, consumed: [], short: true,
+          proceedsNative: (sh.price - sh.commPerShare) * take, costNative: (px + commPerShare) * take, shortDate: sh.date });
         sh.qty -= take; qty -= take;
         if (sh.qty <= EPS) b.shorts.shift();
       }
@@ -247,11 +256,17 @@ export function computeFiscal(trades, opts = {}) {
       const soldQty = t.qty - qty;
       if (soldQty > EPS) {
         sales.push({ id: t.id, date: t.date, ticker: tk, qty: soldQty, eur: proceedsPerShareEur * soldQty - costEur,
-          native: proceedsPerShareNative * soldQty - costNative, currency: t.currency, consumed });
+          native: proceedsPerShareNative * soldQty - costNative, currency: t.currency, consumed,
+          proceedsNative: proceedsPerShareNative * soldQty, costNative, lots: consumed.map((c) => ({ date: c.lot.date, qty: c.qty, price: c.lot.pxNative })) });
       }
-      if (qty > EPS) b.shorts.push({ qty, price: px, commPerShare, eurPerShare: proceedsPerShareEur });
+      if (qty > EPS) b.shorts.push({ date: t.date, qty, price: px, commPerShare, eurPerShare: proceedsPerShareEur });
     }
   }
+
+  // Con el criterio de la transmisión, el resultado en euros de cada venta se fija ya aquí, para que
+  // las pérdidas aplazadas (y su liberación) lleven el cambio del día en que se vendió.
+  const byTransmission = (opts.fx || "transmision") === "transmision";
+  if (byTransmission) for (const s of sales) s.eur = toEur(s.native, s.currency, s.date);
 
   // 4) Regla de los dos meses
   // Para cada venta con pérdida (por orden de fecha) se buscan acciones de la misma empresa
@@ -334,10 +349,11 @@ export function computeFiscal(trades, opts = {}) {
     const computable = s.eur - (s.deferredEur || 0);
     pushEvent({ date: s.date, kind: s.short ? "corto" : "venta_acciones", ticker: s.ticker, saleId: s.id,
       desc: `${fmtEs(s.qty, 4)} acc.${s.deferredEur ? ` · aplazada ${fmtEs(s.deferredEur, 2, 2)} €` : ""}`,
-      native: s.native - (s.deferredNative || 0), currency: s.currency, eur: computable, grossEur: s.eur, deferredEur: s.deferredEur || 0 });
+      native: s.native - (s.deferredNative || 0), currency: s.currency, eur: computable, grossEur: s.eur, deferredEur: s.deferredEur || 0,
+      qty: s.qty, grossNative: s.native, proceedsNative: s.proceedsNative, costNative: s.costNative, lots: s.lots || [], shortDate: s.shortDate });
   }
   for (const r of releases) {
-    pushEvent({ date: r.date, kind: "perdida_liberada", ticker: r.ticker, desc: `Pérdida aplazada de la venta del ${r.fromSaleDate}`, native: r.native, currency: r.currency, eur: r.eur });
+    pushEvent({ date: r.date, kind: "perdida_liberada", ticker: r.ticker, desc: `Pérdida aplazada de la venta del ${r.fromSaleDate}`, native: r.native, currency: r.currency, eur: r.eur, fromSaleDate: r.fromSaleDate, qty: r.qty });
   }
 
   // Conversión a euros. Dos criterios:
@@ -345,10 +361,8 @@ export function computeFiscal(trades, opts = {}) {
   //    se pasa a euros con el cambio de la fecha de la venta, cierre o asignación.
   //  - "fechas": cada importe se convierte con el cambio de su propia fecha (la compra al de la
   //    compra, la venta al de la venta), de modo que la variación del dólar entra en el resultado.
-  if ((opts.fx || "transmision") === "transmision") {
-    for (const e of events) e.eur = toEur(e.native, e.currency, e.date);
-    for (const d of deferrals) d.eur = toEur(d.native, d.currency, d.date);
-  }
+  // Las ventas ya se han convertido antes del paso 4; aquí quedan las opciones.
+  if (byTransmission) for (const e of events) if (e.kind.startsWith("opcion")) e.eur = toEur(e.native, e.currency, e.date);
 
   // 5) Resumen por año
   const years = {};
@@ -396,5 +410,5 @@ export function computeFiscal(trades, opts = {}) {
   if (toEur.missing.size) warnings.push({ type: "sin_cambio", text: `Faltan tipos de cambio para ${toEur.missing.size} fecha(s); se usó el importe sin convertir.`, dates: [...toEur.missing].slice(0, 20) });
 
   events.sort((a, b) => a.date.localeCompare(b.date));
-  return { events, years, deferrals, releases, pendingDeferred, openLots, sellAllToday, warnings, matches };
+  return { rateFor: toEur.rateFor, events, years, deferrals, releases, pendingDeferred, openLots, sellAllToday, warnings, matches };
 }

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabaseClient";
+import { Download } from "lucide-react";
 import { computeFiscal } from "./fiscal";
+import { downloadFiscalReport } from "./fiscalReport";
 
 // Vista «Fiscal»: plusvalías y minusvalías como las calcula Hacienda (IRPF), en euros.
 // El cálculo está en fiscal.js; aquí solo se cargan los tipos de cambio del BCE y se muestra.
@@ -56,7 +58,7 @@ async function loadFallbackRates() {
   return out;
 }
 
-export default function Fiscal({ trades, prices, onTradesChanged }) {
+export default function Fiscal({ trades, prices, dividends = [], cashTx = [], onTradesChanged }) {
   const [rates, setRates] = useState(null);
   const [ratesSource, setRatesSource] = useState("");
   const [method, setMethod] = useState("v2172");
@@ -65,6 +67,7 @@ export default function Fiscal({ trades, prices, onTradesChanged }) {
   const [kindFilter, setKindFilter] = useState("all");
   const [mvEdits, setMvEdits] = useState({});
   const [saving, setSaving] = useState("");
+  const [report, setReport] = useState({ busy: false, msg: "" });
 
   const firstDate = useMemo(() => {
     const ds = trades.filter((t) => (t.currency || "USD") !== "EUR").map((t) => t.date).sort();
@@ -142,6 +145,18 @@ export default function Fiscal({ trades, prices, onTradesChanged }) {
     if (!error && onTradesChanged) onTradesChanged();
   }
 
+  async function downloadReport() {
+    setReport({ busy: true, msg: "" });
+    try {
+      const { data } = await supabase.from("company_analysis").select("ticker,company_name");
+      const names = Object.fromEntries((data || []).filter((c) => c.company_name).map((c) => [c.ticker, c.company_name]));
+      await downloadFiscalReport({ trades, dividends, cashTx, rates, ratesSource, names, year, today: new Date().toISOString().slice(0, 10) });
+      setReport({ busy: false, msg: "" });
+    } catch (e) {
+      setReport({ busy: false, msg: `No se ha podido crear el informe: ${e.message}` });
+    }
+  }
+
   const sellRows = [...result.sellAllToday].sort((a, b) => (a.ifSoldEur ?? 0) - (b.ifSoldEur ?? 0));
 
   return (
@@ -178,6 +193,13 @@ export default function Fiscal({ trades, prices, onTradesChanged }) {
             <button key={yy} className={`tab ${year === yy ? "active" : ""}`} onClick={() => setYear(yy)}>{yy}</button>
           ))}
         </div>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginTop: 14 }}>
+          <button className="btn btn-gold" disabled={report.busy} onClick={downloadReport}>
+            <Download size={15} /> {report.busy ? "Preparando…" : `Descargar informe de ${year} para el asesor`}
+          </button>
+          <span style={{ fontSize: 12, color: "var(--muted)" }}>Excel con todas las operaciones, dividendos y cómo declararlas. Siempre usa el criterio de Hacienda, aunque aquí tengas pulsado el otro.</span>
+        </div>
+        {report.msg && <div role="alert" style={{ color: "var(--loss)", fontSize: 13, marginTop: 8 }}>{report.msg}</div>}
       </div>
 
       <div className="cards" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", marginBottom: 16 }}>

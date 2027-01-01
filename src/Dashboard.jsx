@@ -2182,7 +2182,7 @@ export default function Dashboard({ session }) {
         </div>
         )}
 
-        {view === "fiscal" && <Fiscal trades={trades} prices={prices} onTradesChanged={loadAll} />}
+        {view === "fiscal" && <Fiscal trades={trades} prices={prices} dividends={dividends} cashTx={cashTx} onTradesChanged={loadAll} />}
         {view === "daytrading" && <DayTrading session={session} />}
         {view === "analysis" && <Analysis session={session} />}
         {view === "radar" && <Radar />}
