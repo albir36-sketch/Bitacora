@@ -105,21 +105,18 @@ export function buildFiscalReport({ trades, dividends, cashTx, rates, ratesSourc
   ];
 
   // ---- aplazadas ----
-  const defer = res.deferrals.filter(inYear);
-  const pending = res.pendingDeferred.filter((d) => Number(d.saleDate.slice(0, 4)) <= year);
+  // Solo las que siguen sin computar al cierre del año. Las aplazadas que ya se recuperaron
+  // (se vendieron las acciones que las bloqueaban) están en «Acciones y ETF».
+  const cutoff = today < `${year}-12-31` ? today : `${year}-12-31`;
+  const pending = res.deferrals.filter((d) => d.date <= cutoff).map((d) => {
+    const rel = res.releases.filter((r) => r.ticker === d.ticker && r.fromSaleDate === d.date && r.date <= cutoff);
+    return { ...d, left: d.eur - sum(rel, (r) => r.eur) };
+  }).filter((d) => Math.abs(d.left) > 0.005);
   const deferSheet = [
-    title(`Ventas de ${year} con la pérdida aplazada por la regla de los dos meses`),
-    [T("La pérdida se aplaza el día de la venta y computa cuando se venden las acciones que la bloquean. Las que computan este año ya están sumadas en el resultado de «Acciones y ETF».", { columnSpan: 9 })],
-    ["Fecha de la venta", "Ticker", "Acciones vendidas", "Acciones bloqueadas", "La bloquean las compras de", "Pérdida aplazada (€)", "Acciones que la bloqueaban, vendidas el", `Computa en ${year} (€)`, `Queda para después de ${year} (€)`].map(H),
-    ...(defer.length ? defer.map((d) => {
-      const rel = res.releases.filter((r) => r.ticker === d.ticker && r.fromSaleDate === d.date);
-      const inY = sum(rel.filter((r) => Number(r.date.slice(0, 4)) === year), (r) => r.eur);
-      return [D(d.date), T(d.ticker), Q(d.qty), Q(d.blockedQty), T(d.blockers.map((b) => `${es(b.qty, 0)} del ${dmy(b.date)}`).join("; ")), N(d.eur), T([...new Set(rel.map((r) => dmy(r.date)))].join("; ") || "Sin vender"), N(inY), N(d.eur - inY)];
-    }) : [[T("Ninguna")]]),
-    [],
-    title(`Pérdidas aplazadas que siguen pendientes hoy (${dmy(today)})`),
-    ["Fecha de la venta", "Ticker", "Acciones", "La bloquean las compradas el", "", "Pérdida pendiente (€)"].map(H),
-    ...(pending.length ? pending.map((d) => [D(d.saleDate), T(d.ticker), Q(d.qty), D(d.blockerDate), null, N(d.eur)]) : [[T("Ninguna")]]),
+    title(`Pérdidas que siguen aplazadas a ${dmy(cutoff)}`),
+    [T("Regla de los dos meses. Aquí solo salen las que todavía no computan. Si ya se vendieron las acciones que bloqueaban la pérdida, está sumada en «Acciones y ETF».", { columnSpan: 6 })],
+    ["Fecha de la venta", "Ticker", "Acciones vendidas", "Acciones bloqueadas", "La bloquean las compras de", "Pérdida pendiente (€)"].map(H),
+    ...(pending.length ? pending.map((d) => [D(d.date), T(d.ticker), Q(d.qty), Q(d.blockedQty), T(d.blockers.map((b) => `${es(b.qty, 0)} del ${dmy(b.date)}`).join("; ")), N(d.left)]) : [[T("Ninguna")]]),
   ];
 
   // ---- comparación de criterios ----
@@ -228,7 +225,7 @@ export function buildFiscalReport({ trades, dividends, cashTx, rates, ratesSourc
       { sheet: "Opciones", data: optionSheet, columns: cols(12, 12, 12, 18, 10, 46, 16, 8, 13, 13, 13, 13, 11, 14, 14, 14), stickyRowsCount: 1, ...land },
       { sheet: "Dividendos", data: dividendSheet, columns: cols(13, 10, 32, 8, 14, 12, 14), stickyRowsCount: 1, ...land },
       { sheet: "Retenciones e intereses", data: otherSheet, columns: cols(28, 54, 8, 16, 16, 14), stickyRowsCount: 1, ...land },
-      { sheet: "Pérdidas aplazadas", data: deferSheet, columns: cols(18, 10, 16, 24, 34, 18, 26, 18, 22), ...land },
+      { sheet: "Pérdidas aplazadas", data: deferSheet, columns: cols(18, 10, 18, 20, 60, 22), ...land },
       { sheet: "Comparar criterios", data: compareSheet, columns: cols(58, 46, 22, 24, 18, 22), ...land },
     ],
   };
