@@ -513,7 +513,7 @@ export default function Dashboard({ session }) {
       setPrices(pMap);
       setCashTx((cashRows || []).map((r) => ({ id: r.id, date: r.date, type: r.type, amount: Number(r.amount), notes: r.notes, currency: r.currency || "USD" })));
       setDividends((divRows || []).map((r) => ({ id: r.id, ticker: r.ticker, date: r.date, amount: Number(r.amount), notes: r.notes, currency: r.currency || "USD" })));
-      setSnapshots((snapRows || []).map((r) => ({ id: r.id, date: r.date, value: Number(r.value), currency: r.currency || "USD", notes: r.notes, cash: r.cash == null ? null : Number(r.cash) })));
+      setSnapshots((snapRows || []).map((r) => ({ id: r.id, date: r.date, value: Number(r.value), currency: r.currency || "USD", notes: r.notes, cash: r.cash == null ? null : Number(r.cash), twr: r.ytd_twr == null ? null : Number(r.ytd_twr) })));
     } catch (e) {
       setError(e.message || "No se pudieron cargar los datos.");
     }
@@ -800,13 +800,13 @@ export default function Dashboard({ session }) {
   // salvo que ya haya un valor guardado esa misma fecha.
   async function importSnapshot(data) {
     const existing = snapshots.find((x) => x.date === data.date);
-    const fields = { value: data.value, currency: data.currency || "EUR", notes: data.notes || null, ...(data.cash != null ? { cash: data.cash } : {}) };
+    const fields = { value: data.value, currency: data.currency || "EUR", notes: data.notes || null, ...(data.cash != null ? { cash: data.cash } : {}), ...(data.twr != null ? { ytd_twr: data.twr } : {}) };
     const query = existing
       ? supabase.from("account_snapshots").update(fields).eq("id", existing.id)
       : supabase.from("account_snapshots").insert({ user_id: userId, account_id: accountId, date: data.date, ...fields });
     const { data: saved, error: err } = await query.select().single();
     if (err) { setError(err.message); return; }
-    const row = { id: saved.id, date: saved.date, value: Number(saved.value), currency: saved.currency || "EUR", notes: saved.notes, cash: saved.cash == null ? null : Number(saved.cash) };
+    const row = { id: saved.id, date: saved.date, value: Number(saved.value), currency: saved.currency || "EUR", notes: saved.notes, cash: saved.cash == null ? null : Number(saved.cash), twr: saved.ytd_twr == null ? null : Number(saved.ytd_twr) };
     setSnapshots((prev) => [...prev.filter((x) => x.id !== row.id), row]);
   }
 
@@ -2859,7 +2859,7 @@ function ImportModal({ onCancel, existingTrades, existingDividends, existingCash
     }
     // Valor liquidativo final del extracto: sirve de punto de anclaje real para la rentabilidad (TWR/TAE)
     if (onImportDayTrades) await onImportDayTrades(buildDayTrades(parsed));
-    if (parsed.nav && onImportSnapshot) await onImportSnapshot({ date: parsed.nav.date, value: parsed.nav.value, currency: parsed.nav.currency, notes: "Valor liquidativo IBKR (importado)", cash: parsed.nav.cash });
+    if (parsed.nav && onImportSnapshot) await onImportSnapshot({ date: parsed.nav.date, value: parsed.nav.value, currency: parsed.nav.currency, notes: "Valor liquidativo IBKR (importado)", cash: parsed.nav.cash, twr: parsed.nav.twr });
     let failed = [];
     if (selectedOps.length > 0) {
       const base = n;

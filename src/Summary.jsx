@@ -30,16 +30,19 @@ export default function Summary({ snapshots, cashTx, dividends, fx, fmt, fmtCur,
     return { start, end, contrib, gain, pct: base > 0 ? (gain / base) * 100 : null };
   }
 
+  // para un año entero manda la rentabilidad que calcula IBKR (viene en sus informes); si no está, la estimamos
+  const withTwr = (p) => (p && p.end.twr != null ? { ...p, pct: Number(p.end.twr), ibkr: true } : p);
+
   const year = last?.date.slice(0, 4);
   const month = last?.date.slice(0, 7);
-  const thisYear = last ? period(baseBefore(`${year}-01-01`), last) : null;
+  const thisYear = last ? withTwr(period(baseBefore(`${year}-01-01`), last)) : null;
   const thisMonth = last ? period(baseBefore(`${month}-01`), last) : null;
   const sinceStart = last ? period(snaps[0], last) : null;
   const lastWithCash = [...snaps].reverse().find((s) => s.c != null);
 
   const lastOf = (prefix) => [...snaps].reverse().find((s) => s.date.startsWith(prefix));
   const years = [...new Set(snaps.map((s) => s.date.slice(0, 4)))].map((y) => {
-    const p = period(baseBefore(`${y}-01-01`), lastOf(y));
+    const p = withTwr(period(baseBefore(`${y}-01-01`), lastOf(y)));
     const divs = dividends.filter((d) => d.date.startsWith(y)).reduce((s, d) => s + fx(d.amount, d.currency), 0);
     return p && { y, ...p, divs };
   }).filter(Boolean).reverse();
@@ -80,7 +83,7 @@ export default function Summary({ snapshots, cashTx, dividends, fx, fmt, fmtCur,
               <td className="mono">{Math.abs(r.contrib) < 0.01 ? "—" : signed(r.contrib)}</td>
               <td className="mono">{fmt(r.end.v)}</td>
               <td className="mono" style={{ color: color(r.gain) }}>{signed(r.gain)}</td>
-              <td className="mono" style={{ color: color(r.pct) }}>{signPct(r.pct)}</td>
+              <td className="mono" style={{ color: color(r.pct) }}>{r.y && !r.ibkr && r.pct != null ? "≈ " : ""}{signPct(r.pct)}</td>
               <td className="mono">{r.divs ? fmt(r.divs) : "—"}</td>
             </tr>
           ))}
@@ -122,6 +125,7 @@ export default function Summary({ snapshots, cashTx, dividends, fx, fmt, fmtCur,
       <div className="panel">
         <div className="panel-head"><div className="panel-title">Resultados por año</div></div>
         {periodTable(years, "Año")}
+        <div className="card-sub" style={{ marginTop: 6 }}>El % de cada año es el que calcula IBKR. Con ≈ (y en los meses) es una estimación de la app.</div>
         {months.length > 0 && (
           <>
             <div className="panel-head" style={{ marginTop: 18 }}><div className="panel-title">Meses de {year}</div></div>

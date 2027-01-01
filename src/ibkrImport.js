@@ -62,7 +62,7 @@ export function parseIbkrStatement(text) {
   const cashSettlements = [];
   let skippedAssignmentRows = 0;
   let seq = 0;
-  let periodEnd = null, navFinal = null, navCash = null, baseCurrency = "EUR";
+  let periodEnd = null, navFinal = null, navCash = null, navTwr = null, fromJanuary = false, baseCurrency = "EUR";
   const MESES = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
   for (const line of lines) {
     const cols = parseCsvLine(line);
@@ -80,6 +80,7 @@ export function parseIbkrStatement(text) {
     headers.forEach((h, i) => { row[h.trim()] = cols[2 + i]; });
 
     if (section === "Statement" && (row["Nombre del campo"] || "").trim() === "Period") {
+      fromJanuary = /^(Enero|January) 1,/.test(row["Valor del campo"] || "");
       // "Enero 1, 2020 - Diciembre 31, 2020" -> fecha final del extracto
       const m = String(row["Valor del campo"] || "").split("-").pop().trim().match(/^([A-Za-zÁÉÍÓÚáéíóú]+)\s+(\d{1,2}),\s*(\d{4})$/);
       const mes = m ? MESES[m[1].toLowerCase()] : null;
@@ -88,6 +89,8 @@ export function parseIbkrStatement(text) {
       baseCurrency = (row["Valor del campo"] || "EUR").trim();
     } else if (section === "Valor liquidativo" && (row["Clase de activo"] || "").trim() === "Efectivo") {
       navCash = ibkrNum(row["Actual (total)"]);
+    } else if (section === "Valor liquidativo" && row["Tasa de rendimiento ponderada por tiempo"]) {
+      navTwr = parseFloat(row["Tasa de rendimiento ponderada por tiempo"]);
     } else if (section === "Cambio en NAV" && (row["Nombre del campo"] || "").trim() === "Valor final") {
       navFinal = ibkrNum(row["Valor del campo"]);
     } else if (section === "Opción de liquidación en efectivo") {
@@ -135,7 +138,7 @@ export function parseIbkrStatement(text) {
       }
     }
   }
-  const nav = periodEnd && navFinal != null ? { date: periodEnd, value: navFinal, currency: baseCurrency, cash: navCash } : null;
+  const nav = periodEnd && navFinal != null ? { date: periodEnd, value: navFinal, currency: baseCurrency, cash: navCash, twr: fromJanuary ? navTwr : null } : null;
   return { cash, dividends, stocks, options, skippedAssignmentRows, nav, cashSettlements };
 }
 
