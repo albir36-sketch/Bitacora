@@ -3,9 +3,10 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceLine,
 } from "recharts";
-import { Zap, Plus, X, Trash2, CheckCircle2, RotateCcw, LogOut, LayoutDashboard, Briefcase, Wallet, ListOrdered, Menu, Percent, TrendingUp, Search, Settings, Upload, AlertTriangle, RefreshCw, FlaskConical, Layers, PieChart, Shield, Timer, CalendarRange, Rocket, Target, ChevronDown, ChevronRight, Coins, Landmark } from "lucide-react";
+import { Zap, Plus, X, Trash2, CheckCircle2, RotateCcw, LogOut, LayoutDashboard, Briefcase, Wallet, ListOrdered, Menu, Percent, TrendingUp, Search, Settings, Upload, AlertTriangle, RefreshCw, FlaskConical, Layers, PieChart, Shield, Timer, CalendarRange, Rocket, Target, ChevronDown, ChevronRight, Coins, Landmark, Radar as RadarIcon } from "lucide-react";
 import Analysis from "./Analysis";
 import Experiment from "./Experiment";
+import Radar from "./Radar";
 import { parseIbkrStatement, planOptionImport } from "./ibkrImport";
 import OptionsExperiment from "./OptionsExperiment";
 import EtfExperiment from "./EtfExperiment";
@@ -1519,6 +1520,7 @@ export default function Dashboard({ session }) {
             { id: "daytrading", label: "Day trading", icon: Zap },
             { id: "trades", label: "Trades", icon: ListOrdered },
             { id: "analysis", label: "Análisis", icon: Search },
+            { id: "radar", label: "Radar y cesta", icon: RadarIcon },
             { id: "experiment", label: "Experimento", icon: FlaskConical },
             { id: "etf-experiment", label: "Exp. ETF", icon: PieChart },
             { id: "cc-experiment", label: "Exp. covered calls", icon: Shield },
@@ -2183,6 +2185,7 @@ export default function Dashboard({ session }) {
         {view === "fiscal" && <Fiscal trades={trades} prices={prices} onTradesChanged={loadAll} />}
         {view === "daytrading" && <DayTrading session={session} />}
         {view === "analysis" && <Analysis session={session} />}
+        {view === "radar" && <Radar />}
         {view === "experiment" && <Experiment session={session} />}
         {view === "options-experiment" && <OptionsExperiment session={session} />}
         {view === "etf-experiment" && <EtfExperiment session={session} />}
