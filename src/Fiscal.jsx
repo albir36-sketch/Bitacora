@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabaseClient";
 import { Download } from "lucide-react";
-import { computeFiscal } from "./fiscal";
+import { carryForward, computeFiscal, ETC_TICKERS, otherCapitalIncome } from "./fiscal";
 import { downloadFiscalReport } from "./fiscalReport";
 
 // Vista «Fiscal»: plusvalías y minusvalías como las calcula Hacienda (IRPF), en euros.
@@ -112,25 +112,11 @@ export default function Fiscal({ trades, prices, dividends = [], cashTx = [], on
   const y = result.years[year] || { gains: 0, losses: 0, net: 0, byKind: {} };
   const events = result.events.filter((e) => e.year === year && (kindFilter === "all" || e.kind === kindFilter)).slice().reverse();
 
-  // Compensación entre años (simplificada): un saldo negativo se arrastra hasta 4 años.
-  const carry = [];
-  {
-    const pending = []; // { from, amount (negativo) }
-    for (const yy of [...years].sort((a, b) => a - b)) {
-      let net = result.years[yy].net;
-      for (const p of pending) if (p.amount < 0 && yy - p.from > 4) p.amount = 0; // caducadas
-      let used = 0;
-      if (net > 0) {
-        for (const p of pending) {
-          if (net <= 0) break;
-          const take = Math.min(net, -p.amount);
-          p.amount += take; net -= take; used += take;
-        }
-      }
-      if (net < 0) pending.push({ from: yy, amount: net });
-      carry.push({ year: yy, net: result.years[yy].net, compensated: used, taxable: net > 0 ? net : 0, pendingAfter: pending.filter((p) => p.amount < -0.005 && yy - p.from < 4).reduce((s, p) => s + p.amount, 0) });
-    }
-  }
+  // Compensación entre años: las pérdidas de acciones y opciones solo compensan el 25 % de los
+  // dividendos, los intereses y las ventas de ETC; lo que sobra se arrastra hasta 4 años.
+  const income = otherCapitalIncome(dividends, cashTx, result.rateFor);
+  const carryYears = [...new Set([...years, ...Object.keys(income).map(Number).filter((n) => n >= Math.min(...years))])];
+  const carry = carryForward(carryYears.map((yy) => ({ year: yy, gp: result.years[yy]?.net || 0, rcm: (result.years[yy]?.etc || 0) + (income[yy] || 0) })));
   const carryRow = carry.find((c) => c.year === year);
 
   const missingMv = result.warnings.filter((w) => w.type === "sin_valor_mercado");
@@ -206,7 +192,10 @@ export default function Fiscal({ trades, prices, dividends = [], cashTx = [], on
         <div className="card"><div className="card-label">Ganancias {year}</div><div className="card-value" style={{ color: "var(--gain)" }}>{eur(y.gains)}</div></div>
         <div className="card"><div className="card-label">Pérdidas {year}</div><div className="card-value" style={{ color: "var(--loss)" }}>{eur(y.losses)}</div></div>
         <div className="card"><div className="card-label">Saldo neto {year}</div><div className="card-value big" style={{ color: color(y.net) }}>{eur(y.net)}</div>
-          {carryRow && carryRow.compensated > 0 && <div className="card-sub">Compensable con pérdidas de años anteriores: {eur(carryRow.compensated)}</div>}
+          <div className="card-sub">Acciones, ETF y opciones</div>
+        </div>
+        <div className="card"><div className="card-label">Capital mobiliario {year}</div><div className="card-value" style={{ color: color(carryRow?.rcm || 0) }}>{eur(carryRow?.rcm || 0)}</div>
+          <div className="card-sub">{y.etc ? `Oro (ETC) ${eur(y.etc)}; resto, dividendos e intereses` : "Dividendos e intereses"}</div>
         </div>
         <div className="card"><div className="card-label">Pérdidas pendientes al cierre de {year}</div><div className="card-value" style={{ color: color(carryRow?.pendingAfter || 0) }}>{eur(carryRow?.pendingAfter || 0)}</div><div className="card-sub">Según la bitácora; compruébalo con tus declaraciones</div></div>
       </div>
@@ -224,27 +213,33 @@ export default function Fiscal({ trades, prices, dividends = [], cashTx = [], on
                 <td className="mono" style={{ textAlign: "right", color: color(v) }}>{eur(v)}</td>
               </tr>
             ))}
+            {!!y.etc && <tr><td><b>Ventas de ETC</b> (Xetra-Gold y similares): van aparte, como rendimiento del capital mobiliario</td><td className="mono" style={{ textAlign: "right", fontWeight: 600, color: color(y.etc) }}>{eur(y.etc)}</td></tr>}
           </tbody>
         </table></div>
+        {!!y.etc && <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 8, lineHeight: 1.5 }}>Un ETC es un título de deuda. Se sigue el criterio de la consulta DGT V0267-25, a falta de que tu asesor lo confirme para el oro físico.</div>}
       </div>
 
       <div className="panel" style={{ marginBottom: 16 }}>
         <div className="panel-head"><div className="panel-title">Compensación entre años</div></div>
         <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 10, lineHeight: 1.5 }}>
-          Un saldo neto negativo se puede compensar con las ganancias de los cuatro años siguientes. Este cálculo supone que cada año se declaró como sale aquí y no tiene en cuenta la compensación del 25 % con dividendos e intereses: la cifra buena es la de tus declaraciones (casillas de saldos negativos pendientes).
+          Las pérdidas de acciones y opciones compensan enteras otras ganancias de acciones y opciones, pero solo hasta el 25 % de los dividendos, los intereses y las ventas de ETC. Lo que sobra vale para los cuatro años siguientes. Este cálculo supone que cada año se declaró como sale aquí: la cifra buena es la de tus declaraciones (casillas de saldos negativos pendientes).
         </div>
         <div className="table-wrap"><table>
-          <thead><tr><th>Año</th><th style={{ textAlign: "right" }}>Saldo neto</th><th style={{ textAlign: "right" }}>Compensado con años anteriores</th><th style={{ textAlign: "right" }}>Base positiva</th><th style={{ textAlign: "right" }}>Pérdidas pendientes al cierre</th></tr></thead>
+          <thead><tr><th>Año</th><th style={{ textAlign: "right" }}>Acciones y opciones</th><th style={{ textAlign: "right" }}>Capital mobiliario</th><th style={{ textAlign: "right" }}>Pérdidas del año o anteriores aplicadas</th><th style={{ textAlign: "right" }}>Base del ahorro</th><th style={{ textAlign: "right" }}>Pérdidas pendientes al cierre</th></tr></thead>
           <tbody>
-            {[...carry].reverse().map((c) => (
-              <tr key={c.year}>
-                <td className="mono">{c.year}</td>
-                <td className="mono" style={{ textAlign: "right", color: color(c.net) }}>{eur(c.net)}</td>
-                <td className="mono" style={{ textAlign: "right" }}>{c.compensated ? eur(c.compensated) : "—"}</td>
-                <td className="mono" style={{ textAlign: "right" }}>{c.taxable ? eur(c.taxable) : "—"}</td>
-                <td className="mono" style={{ textAlign: "right", color: color(c.pendingAfter) }}>{c.pendingAfter ? eur(c.pendingAfter) : "—"}</td>
-              </tr>
-            ))}
+            {[...carry].reverse().map((c) => {
+              const applied = c.gp < 0 ? c.cross : c.gp + c.rcm - c.base;
+              return (
+                <tr key={c.year}>
+                  <td className="mono">{c.year}</td>
+                  <td className="mono" style={{ textAlign: "right", color: color(c.gp) }}>{eur(c.gp)}</td>
+                  <td className="mono" style={{ textAlign: "right" }}>{c.rcm ? eur(c.rcm) : "—"}</td>
+                  <td className="mono" style={{ textAlign: "right" }}>{applied > 0.005 ? eur(applied) : "—"}</td>
+                  <td className="mono" style={{ textAlign: "right" }}>{eur(c.base)}</td>
+                  <td className="mono" style={{ textAlign: "right", color: color(c.pendingAfter) }}>{c.pendingAfter ? eur(c.pendingAfter) : "—"}</td>
+                </tr>
+              );
+            })}
           </tbody>
         </table></div>
       </div>
@@ -259,7 +254,7 @@ export default function Fiscal({ trades, prices, dividends = [], cashTx = [], on
           <tbody>
             {sellRows.map((b) => (
               <tr key={b.ticker}>
-                <td className="mono">{b.ticker}{b.recentBuy ? " ⚠" : ""}</td>
+                <td className="mono">{b.ticker}{b.recentBuy ? " ⚠" : ""}{ETC_TICKERS.has(b.ticker) ? <div style={{ fontSize: 11, color: "var(--muted)" }}>capital mobiliario</div> : null}</td>
                 <td className="mono" style={{ textAlign: "right" }}>{num(b.qty, 0)}</td>
                 <td className="mono" style={{ textAlign: "right" }}>{eur(b.costEur)}</td>
                 <td className="mono" style={{ textAlign: "right" }}>{b.hasPrice ? eur(b.valueEur) : "sin precio"}</td>
@@ -328,7 +323,7 @@ export default function Fiscal({ trades, prices, dividends = [], cashTx = [], on
             {events.map((e, i) => (
               <tr key={i}>
                 <td className="mono" style={{ fontSize: 12 }}>{e.date}</td>
-                <td style={{ fontSize: 12, color: "var(--muted)" }}>{KIND_LABEL[e.kind] || e.kind}</td>
+                <td style={{ fontSize: 12, color: "var(--muted)" }}>{e.rcm ? "Venta de ETC (capital mobiliario)" : KIND_LABEL[e.kind] || e.kind}</td>
                 <td className="mono">{e.ticker}</td>
                 <td style={{ fontSize: 12 }}>{e.desc}</td>
                 <td className="mono" style={{ textAlign: "right", fontSize: 12 }}>{num(e.native)} {e.currency}</td>

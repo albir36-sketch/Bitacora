@@ -24,6 +24,43 @@ const fmtEs = (n, max = 2, min = 0) => (n == null || Number.isNaN(n) ? "—" : N
 
 const EPS = 1e-6;
 
+// ETC: títulos de deuda ligados a una materia prima. Su venta se trata como rendimiento del capital
+// mobiliario (art. 25.2 LIRPF; criterio de la DGT V0267-25 para un ETC de petróleo), no como
+// ganancia patrimonial. Decidido con Rafa el 2-ene-2027, a falta de que lo confirme su asesor.
+export const ETC_TICKERS = new Set(["4GLD", "XAD6"]);
+
+// Dividendos brutos e intereses a favor de cada año, en euros.
+export function otherCapitalIncome(dividends, cashTx, rateFor) {
+  const out = {};
+  const add = (d, amount, cur) => {
+    const r = !cur || cur === "EUR" ? 1 : rateFor(cur, d);
+    if (r) out[d.slice(0, 4)] = (out[d.slice(0, 4)] || 0) + amount / r;
+  };
+  for (const d of dividends) add(d.date, d.amount, d.currency);
+  for (const c of cashTx) if (/^Intereses/i.test(c.notes || "") && c.type !== "withdrawal") add(c.date, c.amount, c.currency);
+  return out;
+}
+
+// Base del ahorro año a año. Ganancias patrimoniales (gp) y rendimientos del capital mobiliario (rcm)
+// van en dos montones: el saldo negativo de gp compensa hasta el 25 % del rcm positivo del año. Lo que
+// sobra pasa a los cuatro años siguientes, primero contra gp y después contra el rcm con ese mismo tope.
+export function carryForward(rows) {
+  const pending = [];
+  return [...rows].sort((a, b) => a.year - b.year).map(({ year, gp, rcm }) => {
+    for (const p of pending) if (year - p.from > 4) p.amount = 0;
+    let g = gp, cap = Math.max(0, rcm) * 0.25, cross = 0, used = 0;
+    if (g < 0) { cross = Math.min(-g, cap); g += cross; cap -= cross; }
+    for (const p of pending) {
+      const a = Math.min(Math.max(0, g), p.amount); g -= a; p.amount -= a;
+      const b = Math.min(cap, p.amount); cap -= b; cross += b; p.amount -= b;
+      used += a + b;
+    }
+    if (g < 0) pending.push({ from: year, amount: -g });
+    const pendingAfter = pending.filter((p) => year - p.from < 4).reduce((s, p) => s + p.amount, 0);
+    return { year, gp, rcm, cross, used, base: Math.max(0, g) + Math.max(0, rcm) - cross, pendingAfter: 0 - pendingAfter };
+  });
+}
+
 // ---------- fechas y tipos de cambio ----------
 export function addMonths(dateStr, months) {
   const d = new Date(dateStr + "T00:00:00Z");
@@ -119,7 +156,7 @@ export function computeFiscal(trades, opts = {}) {
   const today = opts.today || new Date().toISOString().slice(0, 10);
   const events = [];   // resultados computables: { date, year, kind, ticker, desc, eur, ... }
   const warnings = [];
-  const pushEvent = (e) => { e.year = Number(e.date.slice(0, 4)); events.push(e); };
+  const pushEvent = (e) => { e.year = Number(e.date.slice(0, 4)); e.rcm = !e.kind.startsWith("opcion") && ETC_TICKERS.has(e.ticker); events.push(e); };
 
   // 1) Asignaciones con entrega: resultado de la opción y valor fiscal de las acciones
   const matches = matchAssignments(trades);
@@ -367,7 +404,8 @@ export function computeFiscal(trades, opts = {}) {
   // 5) Resumen por año
   const years = {};
   for (const e of events) {
-    const y = (years[e.year] ||= { year: e.year, gains: 0, losses: 0, net: 0, byKind: {} });
+    const y = (years[e.year] ||= { year: e.year, gains: 0, losses: 0, net: 0, etc: 0, byKind: {} });
+    if (e.rcm) { y.etc += e.eur; continue; } // no es ganancia patrimonial
     if (e.eur >= 0) y.gains += e.eur; else y.losses += e.eur;
     y.net += e.eur;
     y.byKind[e.kind] = (y.byKind[e.kind] || 0) + e.eur;
