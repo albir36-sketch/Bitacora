@@ -108,9 +108,14 @@ export function buildFiscalReport({ trades, dividends, cashTx, rates, ratesSourc
   const defer = res.deferrals.filter(inYear);
   const pending = res.pendingDeferred.filter((d) => Number(d.saleDate.slice(0, 4)) <= year);
   const deferSheet = [
-    title(`Pérdidas de ${year} que no computan todavía`),
-    ["Fecha de la venta", "Ticker", "Acciones vendidas", "Acciones bloqueadas", "La bloquean las compras de", "Pérdida aplazada (€)"].map(H),
-    ...(defer.length ? defer.map((d) => [D(d.date), T(d.ticker), Q(d.qty), Q(d.blockedQty), T(d.blockers.map((b) => `${es(b.qty, 0)} del ${dmy(b.date)}`).join("; ")), N(d.eur)]) : [[T("Ninguna")]]),
+    title(`Ventas de ${year} con la pérdida aplazada por la regla de los dos meses`),
+    [T("La pérdida se aplaza el día de la venta y computa cuando se venden las acciones que la bloquean. Las que computan este año ya están sumadas en el resultado de «Acciones y ETF».", { columnSpan: 9 })],
+    ["Fecha de la venta", "Ticker", "Acciones vendidas", "Acciones bloqueadas", "La bloquean las compras de", "Pérdida aplazada (€)", "Acciones que la bloqueaban, vendidas el", `Computa en ${year} (€)`, `Queda para después de ${year} (€)`].map(H),
+    ...(defer.length ? defer.map((d) => {
+      const rel = res.releases.filter((r) => r.ticker === d.ticker && r.fromSaleDate === d.date);
+      const inY = sum(rel.filter((r) => Number(r.date.slice(0, 4)) === year), (r) => r.eur);
+      return [D(d.date), T(d.ticker), Q(d.qty), Q(d.blockedQty), T(d.blockers.map((b) => `${es(b.qty, 0)} del ${dmy(b.date)}`).join("; ")), N(d.eur), T([...new Set(rel.map((r) => dmy(r.date)))].join("; ") || "Sin vender"), N(inY), N(d.eur - inY)];
+    }) : [[T("Ninguna")]]),
     [],
     title(`Pérdidas aplazadas que siguen pendientes hoy (${dmy(today)})`),
     ["Fecha de la venta", "Ticker", "Acciones", "La bloquean las compradas el", "", "Pérdida pendiente (€)"].map(H),
@@ -173,7 +178,7 @@ export function buildFiscalReport({ trades, dividends, cashTx, rates, ratesSourc
     [T(`Generado por la bitácora el ${dmy(today)}. Importes en euros. Es un borrador de trabajo para el asesor.`, { columnSpan: 4 })],
     [],
     ["Concepto", "Importe (€)", "Dónde se declara", "Cómo"].map(H),
-    line("Acciones y ETF", stockNet, "Base del ahorro. Acciones negociadas: casillas 0326 a 0340. Fondos cotizados: 2224 a 2236", "Por cada empresa, valor de transmisión y de adquisición (hoja «Por empresa»). Las pérdidas aplazadas se marcan como no imputables por recompra de valores homogéneos."),
+    line("Acciones y ETF", stockNet, "Base del ahorro. Acciones negociadas: casillas 0326 a 0340. Fondos cotizados: 2224 a 2236", "Por cada empresa, valor de transmisión y de adquisición (hoja «Por empresa»). Solo se marcan como no imputables por recompra de valores homogéneos las pérdidas que sigan aplazadas al acabar el año (hoja «Pérdidas aplazadas»)."),
     line("Opciones", optNet, "Base del ahorro. Otros elementos patrimoniales: casillas 1624 a 1654, con clave 4 en la 1626", "Ganancia o pérdida en la fecha de cierre, vencimiento o asignación (hoja «Opciones»). La regla de los dos meses no se aplica a las opciones."),
     [B("Ganancias y pérdidas patrimoniales", TOT), N(total, TOT), B(" ", TOT), B(" ", TOT)],
     ...(etcs.length ? [line(`Venta de ${etcs.map(name).join(", ")} (ETC)`, etcNet, "Rendimientos del capital mobiliario: casilla 0031", "Valor de transmisión menos valor de adquisición (hoja «ETC»). Ver el primer punto de «Puntos a revisar»: falta que el asesor lo confirme.")] : []),
@@ -223,7 +228,7 @@ export function buildFiscalReport({ trades, dividends, cashTx, rates, ratesSourc
       { sheet: "Opciones", data: optionSheet, columns: cols(12, 12, 12, 18, 10, 46, 16, 8, 13, 13, 13, 13, 11, 14, 14, 14), stickyRowsCount: 1, ...land },
       { sheet: "Dividendos", data: dividendSheet, columns: cols(13, 10, 32, 8, 14, 12, 14), stickyRowsCount: 1, ...land },
       { sheet: "Retenciones e intereses", data: otherSheet, columns: cols(28, 54, 8, 16, 16, 14), stickyRowsCount: 1, ...land },
-      { sheet: "Pérdidas aplazadas", data: deferSheet, columns: cols(18, 10, 16, 24, 34, 18), ...land },
+      { sheet: "Pérdidas aplazadas", data: deferSheet, columns: cols(18, 10, 16, 24, 34, 18, 26, 18, 22), ...land },
       { sheet: "Comparar criterios", data: compareSheet, columns: cols(58, 46, 22, 24, 18, 22), ...land },
     ],
   };
